@@ -791,6 +791,22 @@
         .autocomplete-items div:last-child { border-bottom: none; }
         .autocomplete-active { background-color: #0A2F4F !important; }
 
+        /* Cada patente sugerida: el punto de su tipo y el check si ya se verificó. */
+        .fila-patente { display: flex; align-items: center; gap: 10px; }
+        .punto-tipo { flex: 0 0 14px; height: 14px; border-radius: 50%; }
+        .punto-tipo.dia    { background: #00C853; }
+        .punto-tipo.minuto { background: #FFD54F; }
+        .marca-verif { display: flex; color: #00E676; }
+        .marca-verif svg { width: 24px; height: 24px; fill: currentColor; stroke: currentColor; stroke-width: 1.5; }
+        /* A pleno sol y sobre fondo claro, el amarillo y el verde claro no se ven (contraste
+           1,1 y 1,3). Las tarjetas oscuras de PARECIDAS no cambian con el modo: ahí sí sirven. */
+        body.modo-sol .autocomplete-items .punto-tipo.dia,
+        body.modo-sol .autocomplete-items .punto-tipo.minuto,
+        body.modo-sol .tenue .punto-tipo.dia,
+        body.modo-sol .tenue .punto-tipo.minuto { box-shadow: 0 0 0 2px #0A2F4F; }
+        body.modo-sol .autocomplete-items .marca-verif,
+        body.modo-sol .tenue .marca-verif { color: #00913B; }
+
         /* ─── Splash screen ─── */
         #splash-screen {
             position: fixed;
@@ -1193,7 +1209,8 @@
                 uidActual = user.uid;
                 usuarioActual = user.displayName || (user.email || "").split("@")[0];
                 if (login) login.style.display = "none";
-                if (!_appIniciada) { _appIniciada = true; iniciarListenerPendientes(); pintarBooth(); }
+                if (!_appIniciada) { _appIniciada = true; pintarBooth(); }
+                escucharPatentes();
                 zonaConSesion(user.uid);
                 let rolDelServidor = false;
                 try {
@@ -1210,6 +1227,7 @@
                 usuarioActual = null;
                 jornadaActual = null; _pintarBotonJornada();
                 document.body.classList.remove("es-admin");
+                dejarDeEscucharPatentes();
                 zonaSinSesion();
                 if (login) { login.style.display = "flex"; }
             }
@@ -1494,22 +1512,16 @@
         window.addEventListener('online', function () { salVaciarCola(); });
         actualizarConectividad();
 
-        // ─── Contador en vivo (arranca tras autenticar; ver onAuthStateChanged) ───
-        function iniciarListenerPendientes() {
-            db.collection("activos")
-                .where("tipo",   "==", "Ticket por Minuto")
-                .where("status", "==", "Activo")
-                .onSnapshot((snapshot) => {
-                    const btn   = document.getElementById("btn-total-pendientes");
-                    const count = snapshot.size;
-                    // EL NÚMERO EN SU PROPIO RENGLÓN. En la misma línea y a 1.4rem, el
-                    // "(6)" se salía del botón en un Galaxy A56 y en los teléfonos de los
-                    // operadores; en la tablet y en el PC entraba y no se notaba. Abajo no
-                    // puede desbordar, da igual el ancho de la pantalla.
-                    btn.innerHTML = count > 0
-                        ? 'PENDIENTES<span class="cuenta">' + count + '</span>'
-                        : "PENDIENTES";
-                }, (err) => console.error("Error en listener pendientes:", err));
+        // ─── Contador en vivo (sale del oyente de las patentes; ver escucharPatentes) ───
+        function pintarCuentaPendientes(count) {
+            const btn = document.getElementById("btn-total-pendientes");
+            // EL NÚMERO EN SU PROPIO RENGLÓN. En la misma línea y a 1.4rem, el
+            // "(6)" se salía del botón en un Galaxy A56 y en los teléfonos de los
+            // operadores; en la tablet y en el PC entraba y no se notaba. Abajo no
+            // puede desbordar, da igual el ancho de la pantalla.
+            btn.innerHTML = count > 0
+                ? 'PENDIENTES<span class="cuenta">' + count + '</span>'
+                : "PENDIENTES";
         }
 
         // ─── Vibración diferenciada ───
@@ -3123,7 +3135,9 @@
             if (!patente) return;
             if (!uidActual) { alert("Tu sesión expiró. Vuelve a iniciar sesión."); return; }
             const ahora = new Date();
-            const hora  = ahora.toLocaleTimeString('es-CL');
+            // Siempre en 24 horas, como la guarda la caja. Según el teléfono salía "8:41:42 p. m."
+            // y, al reescribirla la caja, la verificación dejaba de calzar con su estadía.
+            const hora  = ahora.toLocaleTimeString('es-CL', { hourCycle: 'h23' });
             const fecha = ahora.toLocaleDateString('es-CL');
             // SIN SEÑAL, `set()` NO TERMINA NUNCA: su promesa se cumple recién cuando el
             // servidor confirma. Esperarla dejaba el formulario abierto y quieto, como si no
@@ -3148,7 +3162,6 @@
             // entonces el operador ya está con otra patente.
             if (r === 'en cola') escritura.catch(() => alert("Error al guardar " + patente));
             document.getElementById("registro-container").style.display = "none";
-            cargarPatentesCache();
             await verificarPatente(r === 'en cola');
             document.getElementById("inputPatente").value = "";
         }
@@ -3164,14 +3177,95 @@
             ]);
         }
 
+        // ════════════════════════════════════════════════════════════════════
+        //  LAS PATENTES DEL PATIO, EN VIVO (pedido suyo del 31-10-2026)
+        //
+        //  Esta lista era un `get()` al abrir la página: lo que entraba después, por la caja
+        //  o por otro teléfono, no se sugería hasta recargar. Además corría antes de iniciar
+        //  sesión, que las reglas exigen: quien entraba con su PIN partía sin sugerencias.
+        //  Ahora se escucha con la sesión abierta, y de paso trae lo que muestra cada fila:
+        //  un cobro, un cambio de tipo o una verificación llegan solos.
+        // ════════════════════════════════════════════════════════════════════
+        const ESPERA_OYENTE_MS = 15000;
         let patentesActivasCache = [];
-        async function cargarPatentesCache() {
-            try {
-                const snapshot = await db.collection("activos").get();
-                patentesActivasCache = snapshot.docs.map(doc => doc.id);
-            } catch (e) { console.error("Error cargando cache:", e); }
+        let fichasPatentes = {};          // patente → { punto: 'dia' | 'minuto' | '', verificada }
+        let oyentePatentes = null;
+
+        // El check sigue la regla de la tarjeta, para que la lista y el resultado no se
+        // contradigan: vale para esta estadía y un ticket FINALIZADO es un auto que se fue.
+        function fichaDePatente(data) {
+            const tipo   = String(data.tipo   || "").toLowerCase().trim();
+            const status = String(data.status || "").toLowerCase().trim();
+            return {
+                punto: tipo === "pase diario" ? "dia" : tipo === "ticket por minuto" ? "minuto" : "",
+                verificada: status !== "finalizado" && !!verificacionVigente(data),
+            };
         }
-        cargarPatentesCache();
+
+        function escucharPatentes() {
+            if (oyentePatentes || document.hidden) return;
+            oyentePatentes = db.collection("activos").onSnapshot((snapshot) => {
+                patentesActivasCache = snapshot.docs.map(doc => doc.id);
+                fichasPatentes = {};
+                let pendientes = 0;
+                snapshot.docs.forEach((doc) => {
+                    const d = doc.data();
+                    fichasPatentes[doc.id] = fichaDePatente(d);
+                    if (d.tipo === "Ticket por Minuto" && d.status === "Activo") pendientes++;
+                });
+                pintarCuentaPendientes(pendientes);
+                repintarSugerencias();
+            }, (err) => {
+                // Los cortes de red los resuelve Firestore solo. Un error acá, en cambio, MATA
+                // al oyente: sin volver a engancharlo la lista se congela callada, igual que
+                // la caja que se quedó sorda el 13-09.
+                console.error("Error en listener patentes:", err);
+                oyentePatentes = null;
+                setTimeout(() => { if (uidActual) escucharPatentes(); }, ESPERA_OYENTE_MS);
+            });
+        }
+
+        function soltarOyentePatentes() {
+            if (oyentePatentes) oyentePatentes();
+            oyentePatentes = null;
+        }
+
+        function dejarDeEscucharPatentes() {
+            soltarOyentePatentes();
+            patentesActivasCache = [];
+            fichasPatentes = {};
+            pintarCuentaPendientes(0);
+        }
+
+        // CON LA APP ESCONDIDA NO SE ESCUCHA. Firestore cobra una lectura por cada cambio de
+        // cada auto, y un teléfono en el bolsillo no le está mostrando nada a nadie. Al volver
+        // pide sólo lo que cambió, salvo que pasen más de 30 minutos: ahí cobra la lista entera.
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) soltarOyentePatentes();
+            else if (uidActual) escucharPatentes();
+        });
+
+        // Lo que esté a la vista se redibuja: con la lista abierta, el auto que acaba de
+        // entrar aparece sin tocar nada. Se conserva el scroll, o cada cambio de cualquier
+        // auto la devolvería al principio bajo el dedo del operador.
+        function repintarSugerencias() {
+            if (listContainer.style.display === "block") {
+                const scroll = listContainer.scrollTop;
+                pintarSugerencias();
+                listContainer.scrollTop = scroll;
+            }
+            const caja = document.getElementById("parecidas-box");
+            if (caja && caja.dataset.patente) pintarParecidas(caja.dataset.patente);
+        }
+
+        // Una fila de patente sugerida: el punto del tipo (verde pase diario, amarillo por
+        // minuto), la patente y, si ya se verificó, el check verde al lado.
+        function marcarFila(fila, patente, html) {
+            const ficha = fichasPatentes[patente] || {};
+            fila.classList.add("fila-patente");
+            fila.innerHTML = `<span class="punto-tipo ${ficha.punto || ""}"></span><span>${html}</span>` +
+                             (ficha.verificada ? `<span class="marca-verif">${ICONO_CHECK}</span>` : "");
+        }
 
         // ════════════════════════════════════════════════════════════════════
         //  PATENTES PARECIDAS
@@ -3241,12 +3335,12 @@
         // Marca los caracteres que NO calzan. Es lo que deja decidir de una mirada, con
         // la placa del auto delante: sin esto hay que comparar letra por letra a mano.
         function pintarDiferencia(candidata, buscada) {
-            if (candidata.length !== buscada.length) return candidata;
+            if (candidata.length !== buscada.length) return escHtml(candidata);
             let html = "";
             for (let i = 0; i < candidata.length; i++) {
                 html += (candidata[i] === buscada[i])
-                    ? candidata[i]
-                    : '<span style="color:#FFD54F;text-decoration:underline;">' + candidata[i] + '</span>';
+                    ? escHtml(candidata[i])
+                    : '<span style="color:#FFD54F;text-decoration:underline;">' + escHtml(candidata[i]) + '</span>';
             }
             return html;
         }
@@ -3254,15 +3348,11 @@
         // NUNCA AUTOCORRIGE. Muestra y el operador elige, porque tiene el auto delante y
         // es mejor juez: en el 6% de las jornadas hay dos autos reales a un carácter, y
         // elegir por él sería cobrarle al equivocado en silencio.
-        async function pintarParecidas(patente) {
+        function pintarParecidas(patente) {
             const caja = document.getElementById("parecidas-box");
             if (!caja) return;
             caja.innerHTML = "";
-            // La caché se cargaba UNA vez al abrir la página. Con el teléfono abierto
-            // desde las 11, a las 16 se buscaba contra la lista de las 11 y los autos que
-            // entró la caja en el medio no estaban. Se refresca justo acá, que es el único
-            // momento en que importa y cuesta una lectura.
-            await cargarPatentesCache();
+            caja.dataset.patente = patente;
             // SIEMPRE SE MUESTRAN LAS TRES MAS CERCANAS, sin boton de por medio: si hay
             // que pedirlas, en la practica no se piden.
             //
@@ -3293,7 +3383,8 @@
             lista.forEach(function (c) {
                 const fila = document.createElement("div");
                 fila.setAttribute("style", estilo);
-                fila.innerHTML = pintarDiferencia(c.patente, b);
+                marcarFila(fila, c.patente, pintarDiferencia(c.patente, b));
+                fila.classList.toggle("tenue", !cerca.length);
                 fila.addEventListener("click", function () { confirmarParecida(c.patente); });
                 caja.appendChild(fila);
             });
@@ -3329,8 +3420,8 @@
         const input         = document.getElementById("inputPatente");
         const listContainer = document.getElementById("autocomplete-list");
 
-        input.addEventListener("input", function() {
-            const val = this.value.toUpperCase().trim();
+        function pintarSugerencias() {
+            const val = input.value.toUpperCase().trim();
             listContainer.innerHTML = "";
             if (!val) { listContainer.style.display = "none"; return; }
             // SUBCADENA PRIMERO, PARECIDO DESPUÉS. Mientras se va escribiendo ("BJD"), la
@@ -3343,12 +3434,10 @@
             }
             if (sugerencias.length > 0) {
                 sugerencias.forEach(p => {
-                    const b     = document.createElement("DIV");
-                    const regex = new RegExp(`(${val})`, 'gi');
-                    b.innerHTML = p.replace(regex, "<strong>$1</strong>");
-                    b.innerHTML += "<input type='hidden' value='" + p + "'>";
+                    const b = document.createElement("DIV");
+                    marcarFila(b, p, escHtml(p).split(escHtml(val)).join("<strong>" + escHtml(val) + "</strong>"));
                     b.addEventListener("click", function() {
-                        input.value = this.getElementsByTagName("input")[0].value;
+                        input.value = p;
                         listContainer.style.display = "none";
                         verificarPatente();
                     });
@@ -3358,7 +3447,8 @@
             } else {
                 listContainer.style.display = "none";
             }
-        });
+        }
+        input.addEventListener("input", pintarSugerencias);
 
         document.addEventListener("click", (e) => {
             if (e.target !== input) listContainer.style.display = "none";

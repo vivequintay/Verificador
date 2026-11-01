@@ -27,7 +27,7 @@ FUENTE = os.path.join(AQUI, "index.html")
 # Las funciones que se recortan del index.html para probarlas aisladas.
 FUNCIONES = ("paseEstaPagado", "fechaDeHoy", "leerColilla",
              "salMejorCamara", "salNombreCamara", "salEsRebote",
-             "normPat", "distanciaPat", "patentesParecidas", "pintarDiferencia")
+             "normPat", "distanciaPat", "patentesParecidas", "pintarDiferencia", "escHtml")
 
 # Constantes de una linea que esas funciones necesitan. Se recortan igual que las
 # funciones: la gracia de este arnes es probar el codigo REAL, y una constante copiada a
@@ -326,10 +326,11 @@ def main():
     # (subcadena) un caracter mal devuelve CERO, que es el defecto original.
     if "patentesParecidas(val, 2)" not in fuente:
         raise SystemExit("*** el autocompletado volvio a ser solo subcadena")
-    # La cache se cargaba UNA vez al abrir la pagina: con el telefono abierto todo el dia,
-    # a las 16 se buscaba contra la lista de las 11.
-    if "await cargarPatentesCache();" not in fuente.split("async function pintarParecidas")[1][:900]:
-        raise SystemExit("*** pintarParecidas ya no refresca la cache: sugeriria sobre una lista vieja")
+    # La lista se cargaba UNA vez al abrir la pagina: con el telefono abierto todo el dia,
+    # a las 16 se buscaba contra la lista de las 11. Ahora escucha la nube (probar_sugerencias.py
+    # lo prueba de punta a punta); esto vigila que nadie la vuelva a dejar en una sola lectura.
+    if ".onSnapshot(" not in fuente.split("function escucharPatentes")[1][:200]:
+        raise SystemExit("*** la lista de patentes ya no escucha la nube: sugeriria sobre una lista vieja")
 
     # Y la regla de oro: la salida NO puede tocar el estado del pase.
     if "estado:" in fuente.split("async function salSubir")[1].split("}")[0]:
