@@ -32,22 +32,36 @@ RADIO = 400
 R_TIERRA = 6371008.8
 
 # Envuelve la ubicacion del navegador para contar las veces que la pagina la pide y para
-# simular lo que Chrome no deja simular: la ubicacion del telefono APAGADA (codigo 2).
+# simular lo que Chrome no deja simular: la ubicacion del telefono APAGADA (codigo 2) y un
+# GPS LENTO (`__geo_demora` en localStorage: sobrevive a la recarga, como el telefono).
 ESPIA_UBICACION = """(() => {
     const g = navigator.geolocation;
     const get = g.getCurrentPosition.bind(g), watch = g.watchPosition.bind(g);
     window.__geo = { llamadas: 0, apagada: false };
+    const demora = () => +(localStorage.getItem('__geo_demora') || 0);
+    const lento = (ok) => { const d = demora(); return d ? (p) => setTimeout(() => ok(p), d) : ok; };
     const fallar = (err) => setTimeout(() => err && err({ code: 2, message: 'apagada' }), 50);
     g.getCurrentPosition = (ok, err, op) => {
         __geo.llamadas++;
-        return __geo.apagada ? fallar(err) : get(ok, err, op);
+        return __geo.apagada ? fallar(err) : get(lento(ok), err, op);
     };
     g.watchPosition = (ok, err, op) => {
         __geo.llamadas++;
         if (__geo.apagada) { fallar(err); return -1; }
-        return watch(ok, err, op);
+        return watch(lento(ok), err, op);
     };
 })();"""
+
+# Cuenta las veces que la capa se mostro, aunque haya sido un instante (cada cambio del
+# atributo deja su valor anterior; se miran todos, no solo el final).
+VIGIA_CAPA = """() => {
+    const capa = document.getElementById('zona-capa');
+    window.__tapo = 0;
+    new MutationObserver((ms) => {
+        const vistos = ms.slice(1).map((m) => m.oldValue || '').concat([capa.getAttribute('style') || '']);
+        __tapo += vistos.filter((v) => v.includes('flex')).length;
+    }).observe(capa, { attributes: true, attributeFilter: ['style'], attributeOldValue: true });
+}"""
 
 # Sesion simulada: un usuario con el rol que se le diga. `modo`: 'ya' (el servidor contesta
 # el rol al tiro), 'demora' (no contesta hasta __soltarRol()), 'sin_senal' (no contesta).
@@ -112,6 +126,31 @@ def volver_a_la_app(page, hace_cuanto_ms):
 
 def llamadas(page):
     return page.evaluate("() => __geo.llamadas")
+
+
+def gps_lento(page, ms):
+    page.evaluate("(ms) => ms ? localStorage.setItem('__geo_demora', ms) : localStorage.removeItem('__geo_demora')", ms)
+
+
+def recargar(page, antes_de_entrar=None, uid="marcela"):
+    """Recarga de verdad (la pagina entera, como el dedo hacia abajo en el telefono). Firebase
+    dice primero que no hay nadie; la sesion simulada entra despues, como cuando el telefono
+    la restaura. Devuelve los segundos desde que se pidio la recarga."""
+    t0 = time.time()
+    page.reload()
+    page.add_script_tag(content=SESION)
+    page.evaluate("""() => new Promise((listo) => {
+        const soltar = auth.onAuthStateChanged(() => { soltar(); listo(); }); })""")
+    page.evaluate(VIGIA_CAPA)
+    if antes_de_entrar:
+        antes_de_entrar()
+    page.evaluate("(u) => __entrar(u, 'operador', 'ya')", uid)
+    return t0
+
+
+def ultima_lectura_hace(page, ms):
+    page.evaluate("(ms) => { const u = JSON.parse(localStorage.getItem('zona_ultima'));"
+                  " u.t = Date.now() - ms; localStorage.setItem('zona_ultima', JSON.stringify(u)); }", ms)
 
 
 def foto(page, nombre):
@@ -253,17 +292,28 @@ def main():
             ir(ctx, 0)
             esperar(page, "dentro", 3)
 
-            # 6. Volver de otra app (RawBT, la camara).
+            # 6. Volver de otra app (RawBT, la camara): no se espera al GPS si la ultima
+            # lectura es de la ultima media hora; mas vieja, se tapa hasta medir.
             volver_a_la_app(page, 20000)
             anota("vuelve de RawBT a los 20 s: sigue dentro, sin tapar",
                   quieto(page, 800)["estado"] == "dentro")
-            ir(ctx, 2000, 0)
+            page.evaluate(VIGIA_CAPA)
+            antes = llamadas(page)
             volver_a_la_app(page, 5 * 60000)
-            e = estado(page)
-            anota("vuelve a los 5 min: se tapa hasta medir de nuevo", e["tapa"], str(e))
+            e = quieto(page, 800)
+            anota("vuelve a los 5 min: tampoco se tapa, y mide por detras",
+                  e["estado"] == "dentro" and page.evaluate("() => __tapo") == 0 and llamadas(page) == antes + 1,
+                  f"{e} · tapo {page.evaluate('() => __tapo')} · pedidos {llamadas(page) - antes}")
+            ir(ctx, 2000, 0)
             anota("y si ahora esta a 2 km: FUERA DE RANGO", esperar(page, "fuera", 3) is not None)
             ir(ctx, 0)
             esperar(page, "dentro", 3)
+            gps_lento(page, 1500)   # si no, la lectura llega antes de poder mirar
+            volver_a_la_app(page, 40 * 60000)
+            e = estado(page)
+            anota("vuelve a los 40 min: se tapa hasta medir", e["tapa"] and e["estado"] == "buscando", str(e))
+            anota("y cuando llega la lectura: entra", esperar(page, "dentro", 3) is not None)
+            gps_lento(page, 0)
 
             # 7. Sin permiso de ubicacion, y con la ubicacion del telefono apagada.
             ctx.clear_permissions()
@@ -292,7 +342,7 @@ def main():
                   seg is not None and seg <= 6.5, f"{seg} s")
             page.evaluate("() => { __geo.apagada = true; }")
             volver_a_la_app(page, 5 * 60000)
-            anota("abre la app con la ubicacion apagada: ACTIVA LA UBICACION",
+            anota("vuelve a la app con la ubicacion apagada: ACTIVA LA UBICACION",
                   esperar(page, "sin_ubicacion", 3) is not None)
             page.evaluate("() => { __geo.apagada = false; }")
             anota("la enciende: entra", esperar(page, "dentro", 8) is not None)
@@ -300,14 +350,22 @@ def main():
             # 8. Solo lecturas malas al abrir (la ubicacion "aproximada" de Android): no entra,
             # y a los 30 s pide la ubicacion. Este caso espera el plazo de verdad.
             ir(ctx, 0, 0, precision=2000)
-            volver_a_la_app(page, 5 * 60000)
+            volver_a_la_app(page, 40 * 60000)
             anota("solo lecturas con 2 km de error: no deja entrar",
                   quieto(page, 3000)["estado"] == "buscando")
             seg = esperar(page, "sin_ubicacion", 35)
             anota("a los 30 s: ACTIVA LA UBICACION", seg is not None, f"{seg} s mas")
             ir(ctx, 0)
-            volver_a_la_app(page, 5 * 60000)
+            volver_a_la_app(page, 40 * 60000)
             esperar(page, "dentro", 5)
+            # Lo que se recuerda vence: dentro, pero media hora sin una lectura que decida.
+            ir(ctx, 0, 0, precision=2000)
+            anota("dentro, llegan solo lecturas malas: sigue dentro", quieto(page, 800)["estado"] == "dentro")
+            page.evaluate("() => { zonaUltima = Date.now() - 31 * 60000; }")
+            e = quieto(page, 1500)
+            anota("y si asi pasa media hora: se tapa hasta medir", e["tapa"] and e["estado"] == "buscando", str(e))
+            ir(ctx, 0)
+            anota("llega una buena: entra", esperar(page, "dentro", 3) is not None)
 
             # 9. El boton de la capa cierra la sesion (el unico boton que tiene).
             ir(ctx, 3000, 0)
@@ -337,14 +395,22 @@ def main():
                   not e["tapa"] and llamadas(page) == antes, str(e))
             page.evaluate("() => alCambiarSesion(null)")
 
-            # 11. El operador que ya entro antes en este telefono, en su casa.
+            # 11. El operador que ya entro antes en este telefono, en su casa, otro dia (la
+            # ultima lectura que decidio es de hace horas: no cuenta).
+            ultima_lectura_hace(page, 5 * 3600000)
+            gps_lento(page, 1500)
             page.evaluate("() => __entrar('marcela', 'operador', 'demora')")
+            e = estado(page)
+            anota("operador en su casa, otro dia: tapado mientras mide (no vale lo de ayer)",
+                  e["tapa"] and e["estado"] == "buscando", str(e))
             seg = esperar(page, "fuera", 3)
+            gps_lento(page, 0)
             anota("operador a 50 km, rol todavia sin llegar: FUERA DE RANGO igual",
                   seg is not None, f"{seg} s")
             page.evaluate("() => __soltarRol()")
             anota("y sigue asi cuando llega el rol", quieto(page)["estado"] == "fuera")
             page.evaluate("() => alCambiarSesion(null)")
+            ultima_lectura_hace(page, 5 * 3600000)
             page.evaluate("() => __entrar('marcela', 'operador', 'sin_senal')")
             anota("operador a 50 km sin senal: FUERA DE RANGO (el GPS no necesita internet)",
                   esperar(page, "fuera", 3) is not None)
@@ -358,10 +424,45 @@ def main():
             page.evaluate("() => __entrar('marcela', 'operador', 'ya')")
             anota("y si vuelve a operadora: FUERA DE RANGO otra vez", esperar(page, "fuera", 3) is not None)
 
+            # 13. RECARGAR (pedido suyo, 28-10): la ubicacion no agrega espera. En esta parte
+            # el GPS tarda a proposito 4 s, mas de lo que dura la bienvenida.
+            ir(ctx, 0)
+            esperar(page, "dentro", 3)
+            gps_lento(page, 4000)
+            vueltas = []
+            for _ in range(3):
+                recargar(page)
+                e = estado(page)
+                page.wait_for_timeout(4600)
+                vueltas.append((e["estado"] == "dentro" and not e["tapa"],
+                                page.evaluate("() => __tapo"),
+                                page.evaluate("() => zonaEstado === 'dentro' && zonaUltima >= performance.timeOrigin"),
+                                llamadas(page)))
+            anota("recarga 3 veces seguidas en el parking, GPS de 4 s: la app al tiro, nunca se tapa",
+                  all(v[0] and v[1] == 0 for v in vueltas), str(vueltas))
+            anota("y en cada recarga se midio por detras (la lectura llego y dijo dentro)",
+                  all(v[2] and v[3] >= 1 for v in vueltas), str(vueltas))
+            recargar(page, antes_de_entrar=lambda: ir(ctx, 2000, 0))
+            e = estado(page)
+            seg = esperar(page, "fuera", 6)
+            anota("recien salido (a 2 km) recarga: la app hasta que llega la lectura, despues FUERA DE RANGO",
+                  e["estado"] == "dentro" and not e["tapa"] and seg is not None, f"{seg} s")
+            recargar(page)
+            e = estado(page)
+            anota("recarga de nuevo a 2 km: FUERA DE RANGO al tiro, sin el logo latiendo",
+                  e["estado"] == "fuera" and e["tapa"] and e["texto"] == "FUERA DE RANGO", str(e))
+            recargar(page, antes_de_entrar=lambda: (ir(ctx, 0), ultima_lectura_hace(page, 40 * 60000)))
+            e = estado(page)
+            seg = esperar(page, "dentro", 6)
+            anota("recarga con la ultima lectura de hace 40 min: se tapa hasta medir",
+                  e["estado"] == "buscando" and e["tapa"] and seg is not None, f"entra a los {seg} s")
+            gps_lento(page, 0)
+
             anota("sin errores de JavaScript ni avisos", not errores, "; ".join(errores)[:200])
             ctx.close()
             nav.close()
 
+            comparar_recarga(pw, url)
             if CAPTURAS:
                 video(pw, url)
     finally:
@@ -369,6 +470,45 @@ def main():
     ok = sum(base.resultados)
     print(f"\n{ok} de {len(base.resultados)} bien")
     sys.exit(0 if ok == len(base.resultados) else 1)
+
+
+PUBLICADA = "92c6447"   # la que esta en linea, sin este cambio
+
+
+def comparar_recarga(pw, url_nueva):
+    """Lo que el ve en el telefono: cuanto tarda una recarga en dejar usar la app, con la
+    bienvenida de verdad (3 s) y un GPS que tarda 6 s. La publicada contra esta."""
+    tmp = tempfile.mkdtemp(prefix="verif_zona_publicada_")
+    try:
+        base.preparar(tmp, PUBLICADA)
+        srv = base.Servidor(tmp)
+        tiempos = {}
+        for nombre, url in (("publicada", f"http://127.0.0.1:{srv.puerto}/Verificador/index.html"),
+                            ("con el cambio", url_nueva)):
+            nav, ctx, page, _ = abrir(pw, url)
+            ctx.grant_permissions(["geolocation"])
+            ir(ctx, 0)
+            page.evaluate("() => __entrar('marcela', 'operador', 'ya')")
+            esperar(page, "dentro", 5)
+            gps_lento(page, 6000)
+            recargar(page)
+            # Segundos desde que parte la recarga (la cuenta la lleva la propia pagina).
+            page.wait_for_function("() => document.getElementById('splash-screen').classList.contains('fade-out')",
+                                   timeout=15000)
+            se_va = page.evaluate("() => performance.now()") / 1000
+            page.wait_for_function("""() => zonaEstado === 'dentro'
+                && getComputedStyle(document.getElementById('zona-capa')).display === 'none'""", timeout=15000)
+            lista = max(se_va, page.evaluate("() => performance.now()") / 1000)
+            tiempos[nombre] = (round(se_va, 1), round(lista, 1))
+            ctx.close()
+            nav.close()
+        srv.apagar()
+        p, n = tiempos["publicada"], tiempos["con el cambio"]
+        anota("recarga en el parking con GPS de 6 s: lista cuando se va la bienvenida, no cuando llega el GPS",
+              n[1] - n[0] < 0.3 and p[1] - p[0] > 2,
+              f"se va la bienvenida / se puede usar: publicada {p[0]} / {p[1]} s · con el cambio {n[0]} / {n[1]} s")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def video(pw, url):

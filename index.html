@@ -1261,9 +1261,12 @@
         // Chrome avisa cuando la posición cambia; con el teléfono quieto puede no avisar
         // nada. Por eso, mientras la app está a la vista, una lectura nueva cada minuto.
         const ZONA_SONDEO_MS = 60000;
-        // Al volver de otra app (RawBT, la cámara) la última lectura vale si es así de
-        // reciente; si no, se tapa hasta tener una nueva.
-        const ZONA_VIGENCIA_MS = 60000;
+        // AL RECARGAR O AL VOLVER A LA APP NO SE ESPERA AL GPS (pedido suyo, 28-10): si la
+        // última lectura que decidió es así de reciente, la app sigue como estaba y la
+        // lectura nueva corre por detrás; si ésa dice fuera, tapa. Una más vieja (la de otro
+        // día) no sirve y se tapa hasta medir. Se guarda en el teléfono para que sobreviva
+        // a la recarga.
+        const ZONA_RECUERDO_MS = 30 * 60000;
         // Con la ubicación del teléfono apagada se reintenta así de seguido, para que al
         // encenderla la app se destape sola, sin tener que salir y volver.
         const ZONA_REINTENTO_MS = 5000;
@@ -1319,8 +1322,19 @@
             const r = zonaClasificar(c.latitude, c.longitude, c.accuracy);
             if (!r) return;
             zonaUltima = Date.now();
+            try { localStorage.setItem("zona_ultima", JSON.stringify({ estado: r, t: zonaUltima })); } catch (e) {}
             clearTimeout(zonaPlazo);
             zonaPintar(r);
+        }
+
+        // La última lectura que decidió, también la de antes de recargar, si es reciente.
+        function zonaRecordada() {
+            try {
+                const u = JSON.parse(localStorage.getItem("zona_ultima") || "null");
+                const edad = u ? Date.now() - u.t : -1;
+                if (u && (u.estado === "dentro" || u.estado === "fuera") && edad >= 0 && edad <= ZONA_RECUERDO_MS) return u;
+            } catch (e) {}
+            return null;
         }
 
         function zonaError(e) {
@@ -1372,10 +1386,13 @@
             if (zonaVigilando) return;
             zonaVigilando = true;
             if (!navigator.geolocation) { zonaPintar("sin_ubicacion"); return; }
-            zonaBuscar();
+            const previa = zonaRecordada();
+            if (previa) { zonaUltima = previa.t; zonaPintar(previa.estado); } else zonaBuscar();
             zonaPedirLectura();
             zonaSondeo = setInterval(() => {
                 if (document.hidden) return;
+                // Dentro, pero hace rato que ninguna lectura alcanza para decidir.
+                if (zonaEstado === "dentro" && Date.now() - zonaUltima > ZONA_RECUERDO_MS) zonaBuscar();
                 const cada = zonaEstado === "sin_ubicacion" && zonaApagada ? ZONA_REINTENTO_MS : ZONA_SONDEO_MS;
                 if (Date.now() - zonaPedida >= cada) zonaPedirLectura();
             }, 1000);
@@ -1427,7 +1444,7 @@
 
         document.addEventListener("visibilitychange", () => {
             if (document.hidden || !zonaVigilando || !navigator.geolocation) return;
-            if (Date.now() - zonaUltima > ZONA_VIGENCIA_MS) zonaBuscar();
+            if (Date.now() - zonaUltima > ZONA_RECUERDO_MS) zonaBuscar();
             zonaPedirLectura();
         });
 
