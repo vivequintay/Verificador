@@ -871,6 +871,166 @@
             from { opacity: 0; transform: translateY(12px); }
             to   { opacity: 1; transform: translateY(0); }
         }
+
+        /* ─── PORCENTAJE DE VERIFICACIÓN DEL PARKING (pedido suyo del 28-11-2026) ───
+           La misma barra que tiene la caja, para que el operador vea cuánto falta.
+           En la pantalla principal no queda alto, así que vive en su propia pantalla
+           y se abre tocando el título VIVE QUINTAY.
+           El color sigue al nivel: cada nivel pone su `--nv` y todo lo demás lo hereda. */
+        .brand-title.tocable { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .brand-title.tocable:active { transform: scale(0.97); }
+
+        /* La rayita bajo el título: cuenta el nivel de un vistazo y avisa que ahí se toca.
+           Sale del margen que ya tenía el título (14 px = 6 + 4 + 4): nada baja. */
+        .brand-title.tocable { margin-bottom: 6px; }
+        #mini-verif {
+            width: 132px; height: 4px; margin: 0 auto 4px; border-radius: 2px;
+            background: rgba(255,255,255,0.10); overflow: hidden;
+        }
+        #mini-verif span {
+            display: block; height: 100%; width: 0; border-radius: 2px;
+            background: var(--nv, #546E7A);
+            transition: width .45s cubic-bezier(.33,1,.68,1), background-color .3s ease;
+        }
+        body.modo-sol #mini-verif { background: rgba(10,47,79,0.12); }
+
+        #panel-verif {
+            --nv: #78909C;  --nv-suave: rgba(120,144,156,0.16);
+            position: fixed; inset: 0; z-index: 1000;
+            background: #0B2A41;
+            padding: 18px;
+            padding-top: calc(18px + env(safe-area-inset-top, 0px));
+            padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+            overflow-y: auto;
+            display: none; flex-direction: column;
+        }
+        #panel-verif.visible { display: flex; }
+        #panel-verif[data-nivel="baja"], #mini-verif[data-nivel="baja"] { --nv: #FF5252; --nv-suave: rgba(255,82,82,0.15); }
+        #panel-verif[data-nivel="media"], #mini-verif[data-nivel="media"] { --nv: #FFB300; --nv-suave: rgba(255,179,0,0.15); }
+        #panel-verif[data-nivel="alta"], #mini-verif[data-nivel="alta"] { --nv: #00C853; --nv-suave: rgba(0,200,83,0.15); }
+        #panel-verif[data-nivel="completa"], #mini-verif[data-nivel="completa"] { --nv: #00E676; --nv-suave: rgba(0,230,118,0.18); }
+        body.modo-sol #panel-verif { background: #EAF4FB; color: #0A2F4F; --nv: #546E7A; --nv-suave: rgba(84,110,122,0.14); }
+        body.modo-sol #panel-verif[data-nivel="baja"], body.modo-sol #mini-verif[data-nivel="baja"]     { --nv: #D32F2F; --nv-suave: rgba(211,47,47,0.12); }
+        body.modo-sol #panel-verif[data-nivel="media"], body.modo-sol #mini-verif[data-nivel="media"]    { --nv: #B26A00; --nv-suave: rgba(255,179,0,0.20); }
+        body.modo-sol #panel-verif[data-nivel="alta"], body.modo-sol #mini-verif[data-nivel="alta"],
+        body.modo-sol #panel-verif[data-nivel="completa"], body.modo-sol #mini-verif[data-nivel="completa"] { --nv: #00913B; --nv-suave: rgba(0,200,83,0.14); }
+
+        #panel-verif .pv-cuerpo { flex: 1; display: flex; flex-direction: column; align-items: center; }
+        .pv-cabecera {
+            display: flex; align-items: center; justify-content: space-between;
+            width: 100%; margin-bottom: 22px; gap: 10px;
+        }
+        .pv-rotulo { font-size: .82rem; font-weight: 800; letter-spacing: 2.5px; color: #8FB7D9; text-align: left; }
+        /* En los teléfonos angostos (360-380 px) el rótulo largo topaba con EN VIVO. */
+        @media (max-width: 390px) { .pv-rotulo { letter-spacing: 1.2px; font-size: .76rem; } }
+        body.modo-sol .pv-rotulo { color: #2C6E9B; }
+        .pv-vivo {
+            display: inline-flex; align-items: center; gap: 6px;
+            font-size: .72rem; font-weight: 800; letter-spacing: 1.5px;
+            padding: 4px 10px; border-radius: 20px;
+            background: rgba(0,200,83,0.12); color: #00E676;
+        }
+        .pv-vivo::before {
+            content: ""; width: 8px; height: 8px; border-radius: 50%;
+            background: currentColor; animation: pvLatido 1.6s ease-in-out infinite;
+        }
+        .pv-vivo.sin-senal { background: rgba(255,179,0,0.14); color: #FFB300; }
+        .pv-vivo.sin-senal::before { animation: none; }
+        body.modo-sol .pv-vivo { color: #00913B; }
+        body.modo-sol .pv-vivo.sin-senal { color: #8A5A00; }
+        @keyframes pvLatido { 50% { opacity: .35; } }
+
+        .pv-icono {
+            width: 116px; height: 116px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            background: var(--nv-suave); border: 2px solid var(--nv);
+            color: var(--nv); margin: auto 0 14px;
+            transition: background-color .3s ease, border-color .3s ease, color .3s ease;
+        }
+        .pv-icono svg { width: 62px; height: 62px; fill: currentColor; }
+        .pv-icono.salta { animation: pvSalta .45s cubic-bezier(.33,1,.68,1); }
+        @keyframes pvSalta { 0% { transform: scale(.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        #panel-verif[data-nivel="completa"] .pv-icono { box-shadow: 0 0 34px rgba(0,230,118,0.35); }
+
+        .pv-nivel {
+            font-size: 1.35rem; font-weight: 900; letter-spacing: 2px;
+            color: var(--nv); transition: color .3s ease;
+        }
+        .pv-pct {
+            font-size: 5.2rem; font-weight: 900; line-height: 1; margin: 6px 0 16px;
+            font-variant-numeric: tabular-nums; letter-spacing: -1px;
+        }
+        .pv-pct small { font-size: 2.4rem; font-weight: 800; margin-left: 2px; opacity: .8; }
+
+        /* La barra y, debajo, la escala de niveles: el tramo en que está se enciende. */
+        .pv-barra {
+            width: 100%; height: 26px; border-radius: 13px; overflow: hidden;
+            background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.10);
+            position: relative;
+        }
+        body.modo-sol .pv-barra { background: rgba(10,47,79,0.08); border-color: rgba(10,47,79,0.12); }
+        .pv-relleno {
+            height: 100%; width: 0; border-radius: 13px; background: var(--nv);
+            transition: width .45s cubic-bezier(.33,1,.68,1), background-color .3s ease;
+        }
+        .pv-corte { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(11,42,65,0.55); }
+        body.modo-sol .pv-corte { background: rgba(234,244,251,0.8); }
+        .pv-escala { display: flex; width: 100%; margin-top: 8px; }
+        .pv-escala span {
+            font-size: .7rem; font-weight: 800; letter-spacing: 1.5px;
+            color: rgba(255,255,255,0.45); padding-top: 2px;
+        }
+        body.modo-sol .pv-escala span { color: rgba(10,47,79,0.55); }
+        .pv-escala span.actual { color: var(--nv); }
+        .pv-escala .t-baja  { flex: 40; text-align: center; }
+        .pv-escala .t-media { flex: 40; text-align: center; }
+        .pv-escala .t-alta  { flex: 20; text-align: center; }
+
+        .pv-mensaje {
+            margin: 22px 4px 22px; font-size: 1.12rem; font-weight: 600; line-height: 1.4;
+            color: #CFE3F2;
+        }
+        body.modo-sol .pv-mensaje { color: #23506F; }
+
+        .pv-cifras { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; margin-bottom: auto; }
+        .pv-cifra {
+            background: #0D3B5C; border-radius: 16px; padding: 16px 10px 14px;
+            border: 1px solid rgba(255,255,255,0.06);
+        }
+        body.modo-sol .pv-cifra { background: #d8eaf5; border-color: #b8d4e6; }
+        .pv-cifra .n {
+            font-size: 2.7rem; font-weight: 900; line-height: 1.05;
+            font-variant-numeric: tabular-nums;
+        }
+        .pv-cifra .r {
+            display: inline-flex; align-items: center; gap: 5px; margin-top: 4px;
+            font-size: .74rem; font-weight: 800; letter-spacing: 1.5px; color: #8FB7D9;
+        }
+        /* #2C6E9B, el de los rótulos, quedaba en 4,46:1 sobre la tarjeta: bajo el mínimo. */
+        body.modo-sol .pv-cifra .r { color: #1F5A82; }
+        .pv-cifra .r svg { width: 16px; height: 16px; fill: currentColor; }
+        .pv-cifra.verif .n, .pv-cifra.verif .r { color: #00E676; }
+        body.modo-sol .pv-cifra.verif .n, body.modo-sol .pv-cifra.verif .r { color: #00913B; }
+
+        #btn-salir-verif {
+            margin-top: 18px; background: #37474F; color: #ECEFF1;
+            border: 1px solid #546E7A; padding: 18px; font-size: 1.3rem;
+            letter-spacing: 3px; flex: none;
+        }
+        body.modo-sol #btn-salir-verif { background: #CFD8DC; color: #263238; }
+        /* En los teléfonos bajos todo se achica un poco, para que SALIR quede a la vista
+           sin tener que bajar la pantalla. */
+        @media (max-height: 700px) {
+            .pv-cabecera { margin-bottom: 12px; }
+            .pv-icono { width: 84px; height: 84px; margin-bottom: 10px; }
+            .pv-icono svg { width: 44px; height: 44px; }
+            .pv-pct { font-size: 4rem; margin: 4px 0 12px; }
+            .pv-pct small { font-size: 1.9rem; }
+            .pv-mensaje { margin: 14px 4px; font-size: 1.02rem; }
+            .pv-cifra { padding: 12px 8px 10px; }
+            .pv-cifra .n { font-size: 2.2rem; }
+            #btn-salir-verif { margin-top: 12px; padding: 15px; }
+        }
     </style>
 </head>
 <body>
@@ -986,7 +1146,9 @@
             <button id="btn-logout" class="btn-esquina" onclick="cerrarSesion()"
                     title="Cerrar sesión"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg></button>
         </div>
-        <h2 class="brand-title">VIVE QUINTAY</h2>
+        <h2 class="brand-title tocable" role="button" tabindex="0" onclick="abrirPanelVerif()"
+            aria-label="Ver el porcentaje de verificación del parking">VIVE QUINTAY</h2>
+        <div id="mini-verif" aria-hidden="true"><span></span></div>
         <span class="status">
             <span class="status-dot" id="connectivity-dot"></span>
             VERIFICACIÓN DE PATENTES
@@ -1045,6 +1207,39 @@
             </div>
         </div>
         <button id="btn-salir-panel" onclick="cerrarPanelResultado()">SALIR</button>
+    </div>
+
+    <!-- Porcentaje de verificación del parking. Se abre tocando VIVE QUINTAY. -->
+    <div id="panel-verif" data-nivel="vacio">
+        <div class="pv-cuerpo">
+            <div class="pv-cabecera">
+                <span class="pv-rotulo">VERIFICACIÓN DEL PARKING</span>
+                <span class="pv-vivo" id="pv-vivo">EN VIVO</span>
+            </div>
+            <div class="pv-icono" id="pv-icono"></div>
+            <div class="pv-nivel" id="pv-nivel">PARKING VACÍO</div>
+            <div class="pv-pct" id="pv-pct">—</div>
+            <div class="pv-barra">
+                <div class="pv-relleno" id="pv-relleno"></div>
+                <span class="pv-corte" style="left:40%"></span>
+                <span class="pv-corte" style="left:80%"></span>
+            </div>
+            <div class="pv-escala">
+                <span class="t-baja">BAJA</span><span class="t-media">MEDIA</span><span class="t-alta">ALTA</span>
+            </div>
+            <div class="pv-mensaje" id="pv-mensaje"></div>
+            <div class="pv-cifras">
+                <div class="pv-cifra">
+                    <div class="n" id="pv-total">0</div>
+                    <div class="r">EN EL PARKING</div>
+                </div>
+                <div class="pv-cifra verif">
+                    <div class="n" id="pv-verificados">0</div>
+                    <div class="r"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>VERIFICADOS</div>
+                </div>
+            </div>
+        </div>
+        <button id="btn-salir-verif" onclick="cerrarPanelVerif()">SALIR</button>
     </div>
 
     <!-- Al tocar el botón verde: la observación es OPCIONAL. GUARDAR con la caja vacía
@@ -3208,12 +3403,18 @@
                 patentesActivasCache = snapshot.docs.map(doc => doc.id);
                 fichasPatentes = {};
                 let pendientes = 0;
+                let enPatio = 0, verificados = 0;
                 snapshot.docs.forEach((doc) => {
                     const d = doc.data();
                     fichasPatentes[doc.id] = fichaDePatente(d);
                     if (d.tipo === "Ticket por Minuto" && d.status === "Activo") pendientes++;
+                    if (sigueEnPatio(d)) {
+                        enPatio++;
+                        if (verificacionVigente(d)) verificados++;
+                    }
                 });
                 pintarCuentaPendientes(pendientes);
+                pintarVerificacion(verificados, enPatio, snapshot.metadata.fromCache);
                 repintarSugerencias();
             }, (err) => {
                 // Los cortes de red los resuelve Firestore solo. Un error acá, en cambio, MATA
@@ -3235,6 +3436,7 @@
             patentesActivasCache = [];
             fichasPatentes = {};
             pintarCuentaPendientes(0);
+            pintarVerificacion(0, 0, false);
         }
 
         // CON LA APP ESCONDIDA NO SE ESCUCHA. Firestore cobra una lectura por cada cambio de
@@ -3257,6 +3459,169 @@
             const caja = document.getElementById("parecidas-box");
             if (caja && caja.dataset.patente) pintarParecidas(caja.dataset.patente);
         }
+
+        // ════════════════════════════════════════════════════════════════════
+        //  PORCENTAJE DE VERIFICACIÓN DEL PARKING (pedido suyo del 28-11-2026)
+        //
+        //  En pantalla dice PARKING, no patio (él, al ver las capturas).
+        //
+        //  La caja tiene una barra que se llena a medida que los operadores verifican
+        //  (vqspa/gui/barra_verificacion.py). Ésta es la misma cuenta, para que en
+        //  terreno se vea cuánto falta. Sale del oyente de las patentes: ni una lectura
+        //  más de Firestore, y se mueve sola con cada verificación de cualquier teléfono.
+        //
+        //  SE CUENTA LO MISMO QUE EN LA CAJA. Los autos que siguen en el patio y, de ésos,
+        //  los que tienen una verificación vigente. Un ticket FINALIZADO ya se fue, y un pase
+        //  con la salida marcada en terreno también: contarlos dejaría la barra sin poder
+        //  llegar nunca al 100 %.
+        //
+        //  EL PORCENTAJE VA HACIA ABAJO, como en la caja: 47 de 48 es 97 %, nunca 100 %
+        //  con un auto sin ver.
+        // ════════════════════════════════════════════════════════════════════
+        const VERIF_MEDIA = 40;           // desde acá es media
+        const VERIF_ALTA  = 80;           // desde acá es alta
+        const VERIF_ANIM_MS = 450;        // lo mismo que tarda la barra de la caja
+
+        const ICONOS_VERIF = {
+            vacio:    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H6v18h4v-6h3c3.31 0 6-2.69 6-6s-2.69-6-6-6zm.2 8H10V7h3.2c1.1 0 2 .9 2 2s-.9 2-2 2z"/></svg>',
+            baja:     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>',
+            media:    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg>',
+            alta:     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>',
+            completa: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94.63 1.5 1.98 2.63 3.61 2.96V19H7v2h10v-2h-4v-3.1c1.63-.33 2.98-1.46 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z"/></svg>',
+        };
+
+        function faltanTexto(n) { return n === 1 ? "Falta 1 auto" : `Faltan ${n} autos`; }
+
+        const NIVELES_VERIF = {
+            vacio:    { titulo: "PARKING VACÍO",         mensaje: () => "No hay autos en el parking para verificar." },
+            baja:     { titulo: "VERIFICACIÓN BAJA",     mensaje: (f) => `${faltanTexto(f)} por revisar. ¡A\u00A0recorrer el parking!` },
+            media:    { titulo: "VERIFICACIÓN MEDIA",    mensaje: (f) => `${faltanTexto(f)} por revisar. Vamos bien, sigue recorriendo.` },
+            alta:     { titulo: "VERIFICACIÓN ALTA",     mensaje: (f) => `${faltanTexto(f)} por revisar. ¡Queda poquito!` },
+            completa: { titulo: "VERIFICACIÓN COMPLETA", mensaje: () => "Todos los autos del parking están revisados. ¡Bien hecho!" },
+        };
+
+        // Un ticket finalizado ya pagó y se fue; un pase con salida marcada, también.
+        function sigueEnPatio(data) {
+            const status = String((data && data.status) || "").toLowerCase().trim();
+            return status !== "finalizado" && !(data && data.salida_terreno);
+        }
+
+        // Entero de 0 a 100, truncado: sólo dice 100 cuando están TODOS (como la caja).
+        function porcentajeVerif(verificados, total) {
+            if (!(total > 0)) return 0;
+            return Math.floor(Math.max(0, Math.min(verificados, total)) * 100 / total);
+        }
+
+        function nivelVerif(pct, total) {
+            if (!(total > 0)) return "vacio";
+            if (pct >= 100) return "completa";
+            if (pct >= VERIF_ALTA) return "alta";
+            if (pct >= VERIF_MEDIA) return "media";
+            return "baja";
+        }
+
+        const panelVerif = document.getElementById("panel-verif");
+        let verifMostrado = { pct: 0, nivel: null };
+        let verifAnim = null;
+
+        function pintarVerificacion(verificados, total, sinSenal) {
+            try {
+                const v = Math.max(0, Math.min(verificados, total));
+                const pct = porcentajeVerif(v, total);
+                const nivel = nivelVerif(pct, total);
+                const largo = total > 0 ? (v / total) * 100 : 0;
+
+                // La rayita bajo el título se pinta siempre; la pantalla, aunque esté cerrada,
+                // para que al abrirla ya esté al día.
+                const mini = document.getElementById("mini-verif");
+                mini.dataset.nivel = nivel;
+                mini.firstElementChild.style.width = largo + "%";
+
+                if (nivel !== verifMostrado.nivel) {
+                    panelVerif.dataset.nivel = nivel;
+                    const icono = document.getElementById("pv-icono");
+                    icono.innerHTML = ICONOS_VERIF[nivel];
+                    icono.classList.remove("salta");
+                    void icono.offsetWidth;                  // para que la animación vuelva a correr
+                    icono.classList.add("salta");
+                    document.getElementById("pv-nivel").textContent = NIVELES_VERIF[nivel].titulo;
+                    const escala = { baja: "t-baja", media: "t-media", alta: "t-alta", completa: "t-alta" };
+                    document.querySelectorAll(".pv-escala span").forEach((s) =>
+                        s.classList.toggle("actual", s.classList.contains(escala[nivel])));
+                }
+
+                document.getElementById("pv-relleno").style.width = largo + "%";
+                document.getElementById("pv-total").textContent = total;
+                document.getElementById("pv-verificados").textContent = v;
+                document.getElementById("pv-mensaje").textContent = NIVELES_VERIF[nivel].mensaje(total - v);
+
+                const vivo = document.getElementById("pv-vivo");
+                vivo.textContent = sinSenal ? "SIN SEÑAL" : "EN VIVO";
+                vivo.classList.toggle("sin-senal", !!sinSenal);
+
+                animarPorcentaje(verifMostrado.pct, total > 0 ? pct : null);
+                verifMostrado = { pct, nivel };
+            } catch (e) {
+                // Un error acá no puede tumbar al oyente: las sugerencias dependen de él.
+                console.error("Porcentaje de verificación:", e);
+            }
+        }
+
+        // El número sube junto con la barra, con la misma curva: arranca rápido y frena.
+        function animarPorcentaje(desde, hasta) {
+            const caja = document.getElementById("pv-pct");
+            if (verifAnim) cancelAnimationFrame(verifAnim);
+            if (hasta === null) { caja.textContent = "—"; return; }
+            if (!panelVerif.classList.contains("visible") || desde === hasta) {
+                caja.innerHTML = `${hasta}<small>%</small>`;
+                return;
+            }
+            const t0 = performance.now();
+            const paso = (t) => {
+                const k = Math.min(1, (t - t0) / VERIF_ANIM_MS);
+                const n = Math.round(desde + (hasta - desde) * (1 - Math.pow(1 - k, 3)));
+                caja.innerHTML = `${n}<small>%</small>`;
+                verifAnim = k < 1 ? requestAnimationFrame(paso) : null;
+            };
+            verifAnim = requestAnimationFrame(paso);
+        }
+
+        // Se abre y se cierra igual que el panel del resultado: se anota en el historial,
+        // así el gesto de volver del teléfono la cierra en vez de salirse de la app.
+        function abrirPanelVerif() {
+            if (panelVerif.classList.contains("visible")) return;
+            panelVerif.classList.add("visible");
+            panelVerif.scrollTop = 0;
+            try { history.pushState({ panelVerif: true }, ""); } catch (e) {}
+            // Al abrir, la barra se llena desde cero: se ve el avance en vez de aparecer hecha.
+            const relleno = document.getElementById("pv-relleno");
+            const largo = relleno.style.width;
+            relleno.style.transition = "none";
+            relleno.style.width = "0";
+            void relleno.offsetWidth;
+            relleno.style.transition = "";
+            relleno.style.width = largo;
+            if (verifMostrado.nivel && verifMostrado.nivel !== "vacio") animarPorcentaje(0, verifMostrado.pct);
+        }
+
+        function cerrarPanelVerif() {
+            if (!panelVerif.classList.contains("visible")) return;
+            if (history.state && history.state.panelVerif) { history.back(); return; }
+            panelVerif.classList.remove("visible");
+        }
+
+        window.addEventListener("popstate", () => {
+            if (panelVerif.classList.contains("visible")) panelVerif.classList.remove("visible");
+        });
+
+        document.querySelector(".brand-title.tocable").addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirPanelVerif(); }
+        });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") cerrarPanelVerif();
+        });
+
+        pintarVerificacion(0, 0, false);
 
         // Una fila de patente sugerida: el punto del tipo (verde pase diario, amarillo por
         // minuto), la patente y, si ya se verificó, el check verde al lado.
