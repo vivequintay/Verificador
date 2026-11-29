@@ -7,6 +7,11 @@ QUINTAY. Barra en porcentaje, autos totales y verificados, y color, icono y mens
 si la verificacion va baja, media o alta. Al ver las capturas: *"cambiar la palabra patio
 por parking"*.
 
+EL TAG Y LA LISTA (pedido suyo del 29-11-2026): *"que la frase «Faltan X autos por revisar»
+sea un tag clickeable: al presionar, el operador vera el listado de patentes pendientes de
+verificacion"*. El mensaje entero es el tag, la lista sale del MISMO oyente (ni una lectura
+mas) y al tocar una patente se abre su ficha, lista para verificarla ahi mismo.
+
 LO QUE TIENE QUE CALZAR CON LA CAJA (vqspa/gui/barra_verificacion.py y su prueba):
   - Cuentan los autos que siguen en el parking: un ticket FINALIZADO ya se fue, y un pase
     con la salida marcada en terreno tambien. Un auto de otro dia que sigue adentro, cuenta.
@@ -47,6 +52,18 @@ PANTALLA = """() => ({
 
 PCT = "() => document.getElementById('pv-pct').textContent"
 
+# El tag del mensaje: null cuando no falta nadie y no hay nada que abrir.
+TAG = "() => { const t = document.querySelector('#pv-mensaje .pv-tag'); return t ? t.textContent : null; }"
+ABIERTA_PEND = "() => document.getElementById('panel-pend').classList.contains('visible')"
+PATENTES = "() => [...document.querySelectorAll('.pp-fila')].map((f) => f.dataset.patente).join()"
+
+# Lo que muestra cada fila de la lista, leido de la pantalla.
+LISTA = """() => [...document.querySelectorAll('#pp-lista .pp-fila')].map((f) => ({
+    patente: f.querySelector('.pp-patente').textContent,
+    desde: f.querySelector('.pp-hora').textContent,
+    punto: getComputedStyle(f.querySelector('.punto-tipo')).backgroundColor,
+}))"""
+
 # Contraste de un texto contra lo que tiene detras (WCAG). Mirar el color no basta.
 CONTRASTE = """(sel) => {
     const lum = (c) => {
@@ -56,12 +73,23 @@ CONTRASTE = """(sel) => {
         });
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
+    // El fondo puede venir en capas translucidas —el tag se pinta sobre el tono tenue del
+    // nivel—, y medir contra el color a secas da un numero que nadie ve: se apilan.
     const fondoDe = (e) => {
+        const capas = [];
         for (; e; e = e.parentElement) {
             const b = getComputedStyle(e).backgroundColor;
-            if (b !== 'rgba(0, 0, 0, 0)' && b !== 'transparent') return b;
+            if (b === 'rgba(0, 0, 0, 0)' || b === 'transparent') continue;
+            const n = b.match(/\\d+(\\.\\d+)?/g).map(Number);
+            capas.push([n[0], n[1], n[2], n.length > 3 ? n[3] : 1]);
+            if (capas[capas.length - 1][3] === 1) break;
         }
-        return 'rgb(255, 255, 255)';
+        let [r, g, b] = [255, 255, 255];
+        for (let i = capas.length - 1; i >= 0; i--) {
+            const [cr, cg, cb, a] = capas[i];
+            r = cr * a + r * (1 - a); g = cg * a + g * (1 - a); b = cb * a + b * (1 - a);
+        }
+        return `rgb(${r}, ${g}, ${b})`;
     };
     const e = document.querySelector(sel);
     const [x, y] = [lum(getComputedStyle(e).color), lum(fondoDe(e))].sort((p, q) => q - p);
@@ -235,16 +263,135 @@ def main():
                     page.evaluate("(s) => { if (document.body.classList.contains('modo-sol') !== s) toggleModoSol(); }", sol)
                     page.evaluate("([v, t]) => pintarVerificacion(v, t, false)", [v, t])
                     page.wait_for_timeout(450)      # los colores cambian con transicion
-                    for sel, minimo in (("#pv-nivel", 3.0), ("#pv-mensaje", 4.5), ("#pv-pct", 4.5),
-                                        (".pv-cifra .r", 4.5), (".pv-cifra.verif .n", 3.0),
-                                        (".pv-escala span:not(.actual)", 3.0)):
+                    mirar = [("#pv-nivel", 3.0), ("#pv-mensaje", 4.5), ("#pv-pct", 4.5),
+                             (".pv-cifra .r", 4.5), (".pv-cifra.verif .n", 3.0),
+                             (".pv-escala span:not(.actual)", 3.0)]
+                    # Con todos revisados no hay tag: no queda nada que abrir.
+                    if nivel != "completa":
+                        mirar += [(".pv-tag span", 4.5), (".pv-tag b", 4.5)]
+                    for sel, minimo in mirar:
                         r = page.evaluate(CONTRASTE, sel)
                         if r < minimo:
                             bajos.append(f"{nivel}{' sol' if sol else ''} {sel}: {r}")
             anota("todo se lee, de noche y en modo sol (WCAG)", not bajos, "; ".join(bajos))
             page.evaluate("() => { if (document.body.classList.contains('modo-sol')) toggleModoSol(); }")
 
-            # 8. SE CIERRA COMO EL PANEL DEL RESULTADO: con SALIR y con el gesto de volver.
+            # 8. EL MENSAJE ES UN TAG: dice CUANTOS faltan y, al tocarlo, CUALES son.
+            hoy = page.evaluate("() => fechaDeHoy()")
+
+            def revisar(patente, fecha, hora):
+                """Como cuando otro operador la verifica desde su telefono."""
+                cambiar(otro, patente, verificacion={"por": "Pedro", "hora": "11:30", "obs": "",
+                                                     "ingreso": f"{fecha} {hora}"})
+
+            crear(otro, "ZZ7011", tipo="Ticket por Minuto", status="Activo", hora="09:05")
+            crear(otro, "ZZ7012", tipo="Pase Diario", status="PAGADO", pago="SI", hora="08:10")
+            crear(otro, "ZZ7013", tipo="Pase Diario", status="PAGADO", pago="SI", hora="17:45", fecha=ayer)
+            anota("tres autos sin revisar: 6 de 9", cuenta(page, 6, 9), str(page.evaluate(PANTALLA)))
+            anota("el mensaje es un tag y dice cuantos faltan",
+                  (page.evaluate(TAG) or "").startswith("Faltan 3 autos por revisar"), str(page.evaluate(TAG)))
+            page.click("#pv-mensaje .pv-tag")
+            anota("tocar el tag abre la lista, con la misma cuenta",
+                  page.evaluate(ABIERTA_PEND) and page.evaluate(
+                      "() => document.getElementById('pp-cuenta').textContent") == "3 autos")
+            filas = page.evaluate(LISTA)
+            anota("estan los que faltan y no los verificados, el mas antiguo primero",
+                  [f["patente"] for f in filas] == ["ZZ7013", "ZZ7012", "ZZ7011"], str(filas))
+            anota("el de ayer trae su dia; el de hoy, la hora y el tipo",
+                  filas[0]["desde"] == f"Ingresó {ayer[:5]} 17:45 · Pase diario"
+                  and filas[2]["desde"] == "Ingresó 09:05 · Por minuto", str(filas))
+            anota("cada fila trae el punto del tipo, como las sugerencias",
+                  filas[1]["punto"] == "rgb(0, 200, 83)" and filas[2]["punto"] == "rgb(255, 213, 79)", str(filas))
+            foto(page, "4_lista")
+
+            # 9. SE SALE COMO CORRESPONDE: un paso al porcentaje, SALIR al Verificador.
+            page.go_back()
+            anota("el gesto de volver deja el porcentaje abierto, no se sale de la app",
+                  llega(page, f"() => !({ABIERTA_PEND})()") and page.evaluate(PANTALLA)["abierta"], page.url)
+            page.go_back()
+            anota("otro paso atras cierra tambien el porcentaje",
+                  llega(page, "() => !document.getElementById('panel-verif').classList.contains('visible')")
+                  and page.url.endswith("index.html"), page.url)
+            page.click(".brand-title")
+            page.click("#pv-mensaje .pv-tag")
+            page.click("#btn-salir-pend")
+            anota("SALIR desde la lista cierra las dos pantallas de una",
+                  llega(page, f"() => !({ABIERTA_PEND})()"
+                              " && !document.getElementById('panel-verif').classList.contains('visible')"))
+
+            # Al tocar una patente se abre su ficha, lista para verificarla ahi mismo.
+            page.click(".brand-title")
+            page.click("#pv-mensaje .pv-tag")
+            page.click(".pp-fila[data-patente='ZZ7011']")
+            anota("tocar una patente abre su ficha",
+                  llega(page, "() => document.getElementById('panel-resultado').classList.contains('visible')")
+                  and page.evaluate("() => document.getElementById('inputPatente').value") == "ZZ7011"
+                  and not page.evaluate(ABIERTA_PEND), base.pantalla(page)[:60])
+            page.go_back()
+            anota("al cerrar la ficha no reaparecen la lista ni el porcentaje: el historial queda limpio",
+                  llega(page, "() => !document.getElementById('panel-resultado').classList.contains('visible')")
+                  and not page.evaluate(ABIERTA_PEND) and not page.evaluate(PANTALLA)["abierta"]
+                  and page.url.endswith("index.html"), page.url)
+
+            # 10. EN VIVO: la lista sale del mismo oyente del porcentaje.
+            page.click(".brand-title")
+            page.click("#pv-mensaje .pv-tag")
+            antes = sug.cuantos_oyentes(page)
+            revisar("ZZ7012", hoy, "08:10")
+            anota("otro operador verifica una: se va de la lista sola",
+                  llega(page, f"() => ({PATENTES})() === 'ZZ7013,ZZ7011'"), str(page.evaluate(LISTA)))
+            anota("mirar la lista no engancha otro oyente: no cuesta lecturas",
+                  sug.cuantos_oyentes(page) == antes, f"{antes} -> {sug.cuantos_oyentes(page)}")
+            crear(otro, "ZZ7014", tipo="Ticket por Minuto", status="Activo", hora="12:30")
+            anota("entra un auto al parking: aparece solo, en el lugar que le toca",
+                  llega(page, f"() => ({PATENTES})() === 'ZZ7013,ZZ7011,ZZ7014'"), str(page.evaluate(LISTA)))
+            anota("el tag dice lo mismo que la lista", (page.evaluate(TAG) or "").startswith("Faltan 3 autos"),
+                  str(page.evaluate(TAG)))
+            for patente, fecha, hora in (("ZZ7013", ayer, "17:45"), ("ZZ7011", hoy, "09:05"),
+                                         ("ZZ7014", hoy, "12:30")):
+                revisar(patente, fecha, hora)
+            anota("al revisar el ultimo la lista lo dice, en vez de quedarse en blanco",
+                  llega(page, "() => !!document.querySelector('#pp-lista .pp-vacio')"),
+                  page.evaluate("() => document.getElementById('pp-lista').innerText"))
+            anota("y en el porcentaje ya no hay tag que tocar",
+                  llega(page, "() => !document.querySelector('#pv-mensaje .pv-tag')") and cuenta(page, 10, 10),
+                  str(page.evaluate(TAG)))
+            foto(page, "5_lista_vacia")
+
+            # 11. La lista tambien se lee de noche y a pleno sol, en los cuatro niveles.
+            bajos = []
+            falsa = "[{ patente: 'ZZ0001', punto: 'minuto', desde: 'Ingresó 09:05 · Por minuto' }]"
+            for v, t, lista in ((1, 10, falsa), (5, 10, falsa), (9, 10, falsa), (10, 10, "[]")):
+                for sol in (False, True):
+                    page.evaluate("(s) => { if (document.body.classList.contains('modo-sol') !== s) toggleModoSol(); }", sol)
+                    page.evaluate(f"([v, t]) => pintarVerificacion(v, t, false, {lista})", [v, t])
+                    page.wait_for_timeout(450)
+                    for sel, minimo in ((".pp-titulo .r", 4.5), (".pp-titulo .c", 3.0),
+                                        (".pp-patente", 4.5), (".pp-hora", 4.5), (".pp-vacio p", 4.5)):
+                        if not page.evaluate("(s) => !!document.querySelector(s)", sel):
+                            continue
+                        r = page.evaluate(CONTRASTE, sel)
+                        if r < minimo:
+                            bajos.append(f"{v}/{t}{' sol' if sol else ''} {sel}: {r}")
+            anota("la lista se lee, de noche y en modo sol (WCAG)", not bajos, "; ".join(bajos))
+            page.evaluate("() => { if (document.body.classList.contains('modo-sol')) toggleModoSol(); }")
+
+            # En un telefono bajo y con la lista larga, SALIR sigue donde llega el pulgar.
+            page.evaluate(f"""() => pintarVerificacion(0, 20, false,
+                [...Array(20)].map((_, i) => ({{ patente: 'ZZ80' + String(i).padStart(2, '0'),
+                    punto: 'minuto', desde: 'Ingresó 09:05 · Por minuto' }})))""")
+            page.set_viewport_size({"width": 360, "height": 640})
+            page.wait_for_timeout(300)
+            anota("20 autos por revisar en un telefono de 360 x 640: SALIR a la vista", page.evaluate("""() => {
+                const b = document.getElementById('btn-salir-pend').getBoundingClientRect();
+                const l = document.getElementById('pp-lista');
+                return b.bottom <= innerHeight && l.scrollHeight > l.clientHeight; }"""))
+            page.set_viewport_size(TELEFONO)
+            page.click("#pp-volver")
+            anota("la flecha vuelve al porcentaje",
+                  llega(page, f"() => !({ABIERTA_PEND})()") and page.evaluate(PANTALLA)["abierta"])
+
+            # 12. SE CIERRA COMO EL PANEL DEL RESULTADO: con SALIR y con el gesto de volver.
             page.click("#btn-salir-verif")
             anota("SALIR la cierra", llega(page, "() => !document.getElementById('panel-verif').classList.contains('visible')"))
             page.click(".brand-title")
@@ -253,7 +400,7 @@ def main():
                   llega(page, "() => !document.getElementById('panel-verif').classList.contains('visible')")
                   and page.url.endswith("index.html"), page.url)
 
-            # 9. En un telefono chico y bajo, SALIR queda a la vista.
+            # 13. En un telefono chico y bajo, SALIR queda a la vista.
             page.set_viewport_size({"width": 360, "height": 640})
             page.click(".brand-title")
             page.wait_for_timeout(300)
@@ -264,7 +411,7 @@ def main():
                 return b.bottom <= innerHeight && r.right < v.left; }"""))
             page.click("#btn-salir-verif")
 
-            # 10. Al cerrar sesion queda en cero: el siguiente operador no ve numeros viejos.
+            # 14. Al cerrar sesion queda en cero: el siguiente operador no ve numeros viejos.
             page.evaluate("() => alCambiarSesion(null)")
             page.wait_for_timeout(300)
             p = page.evaluate(PANTALLA)

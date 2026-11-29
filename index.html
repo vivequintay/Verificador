@@ -925,7 +925,7 @@
         body.modo-sol #mini-verif { background: rgba(10,47,79,0.12); }
 
         #panel-verif {
-            --nv: #78909C;  --nv-suave: rgba(120,144,156,0.16);
+            --nv: #78909C;  --nv-suave: rgba(120,144,156,0.16);  --nv-texto: #B0BEC5;
             position: fixed; inset: 0; z-index: 1000;
             background: #0B2A41;
             padding: 18px;
@@ -935,15 +935,18 @@
             display: none; flex-direction: column;
         }
         #panel-verif.visible { display: flex; }
-        #panel-verif[data-nivel="baja"], #mini-verif[data-nivel="baja"] { --nv: #FF5252; --nv-suave: rgba(255,82,82,0.15); }
-        #panel-verif[data-nivel="media"], #mini-verif[data-nivel="media"] { --nv: #FFB300; --nv-suave: rgba(255,179,0,0.15); }
-        #panel-verif[data-nivel="alta"], #mini-verif[data-nivel="alta"] { --nv: #00C853; --nv-suave: rgba(0,200,83,0.15); }
-        #panel-verif[data-nivel="completa"], #mini-verif[data-nivel="completa"] { --nv: #00E676; --nv-suave: rgba(0,230,118,0.18); }
-        body.modo-sol #panel-verif { background: #EAF4FB; color: #0A2F4F; --nv: #546E7A; --nv-suave: rgba(84,110,122,0.14); }
-        body.modo-sol #panel-verif[data-nivel="baja"], body.modo-sol #mini-verif[data-nivel="baja"]     { --nv: #D32F2F; --nv-suave: rgba(211,47,47,0.12); }
-        body.modo-sol #panel-verif[data-nivel="media"], body.modo-sol #mini-verif[data-nivel="media"]    { --nv: #B26A00; --nv-suave: rgba(255,179,0,0.20); }
-        body.modo-sol #panel-verif[data-nivel="alta"], body.modo-sol #mini-verif[data-nivel="alta"],
-        body.modo-sol #panel-verif[data-nivel="completa"], body.modo-sol #mini-verif[data-nivel="completa"] { --nv: #00913B; --nv-suave: rgba(0,200,83,0.14); }
+        /* `--nv` es para las manchas grandes: el número gigante, la barra, el ícono. Para
+           TEXTO CHICO sobre el fondo tenue del mismo color no alcanza —el rojo de BAJA da
+           4,06:1 ahí—, así que cada nivel trae además su tono legible, de noche y al sol. */
+        #panel-verif[data-nivel="baja"], #panel-pend[data-nivel="baja"], #mini-verif[data-nivel="baja"] { --nv: #FF5252; --nv-suave: rgba(255,82,82,0.15); --nv-texto: #FF8A80; }
+        #panel-verif[data-nivel="media"], #panel-pend[data-nivel="media"], #mini-verif[data-nivel="media"] { --nv: #FFB300; --nv-suave: rgba(255,179,0,0.15); --nv-texto: #FFB300; }
+        #panel-verif[data-nivel="alta"], #panel-pend[data-nivel="alta"], #mini-verif[data-nivel="alta"] { --nv: #00C853; --nv-suave: rgba(0,200,83,0.15); --nv-texto: #00E676; }
+        #panel-verif[data-nivel="completa"], #panel-pend[data-nivel="completa"], #mini-verif[data-nivel="completa"] { --nv: #00E676; --nv-suave: rgba(0,230,118,0.18); --nv-texto: #00E676; }
+        body.modo-sol #panel-verif, body.modo-sol #panel-pend { background: #EAF4FB; color: #0A2F4F; --nv: #546E7A; --nv-suave: rgba(84,110,122,0.14); --nv-texto: #37474F; }
+        body.modo-sol #panel-verif[data-nivel="baja"], body.modo-sol #panel-pend[data-nivel="baja"], body.modo-sol #mini-verif[data-nivel="baja"]     { --nv: #D32F2F; --nv-suave: rgba(211,47,47,0.12); --nv-texto: #B3261E; }
+        body.modo-sol #panel-verif[data-nivel="media"], body.modo-sol #panel-pend[data-nivel="media"], body.modo-sol #mini-verif[data-nivel="media"]    { --nv: #B26A00; --nv-suave: rgba(255,179,0,0.20); --nv-texto: #8A5A00; }
+        body.modo-sol #panel-verif[data-nivel="alta"], body.modo-sol #panel-pend[data-nivel="alta"], body.modo-sol #mini-verif[data-nivel="alta"],
+        body.modo-sol #panel-verif[data-nivel="completa"], body.modo-sol #panel-pend[data-nivel="completa"], body.modo-sol #mini-verif[data-nivel="completa"] { --nv: #00913B; --nv-suave: rgba(0,200,83,0.14); --nv-texto: #00703A; }
 
         #panel-verif .pv-cuerpo { flex: 1; display: flex; flex-direction: column; align-items: center; }
         .pv-cabecera {
@@ -1060,6 +1063,100 @@
             .pv-cifra { padding: 12px 8px 10px; }
             .pv-cifra .n { font-size: 2.2rem; }
             #btn-salir-verif { margin-top: 12px; padding: 15px; }
+        }
+
+        /* ─── LAS PATENTES QUE FALTAN POR REVISAR (pedido suyo del 29-11-2026) ───
+           *"la frase «Faltan X autos por revisar» que sea un tag clickeable: al presionar,
+           el operador ve el listado de patentes pendientes de verificación"*.
+
+           EL MENSAJE ENTERO ES EL TAG. Un chip de dos palabras dentro de la frase se toca
+           mal de pie y con una mano; así el blanco es todo el ancho del mensaje. El color
+           del nivel lo llevan el borde, el número y la flecha, igual que el resto de la
+           pantalla, y el tag NO existe cuando no falta nadie: no habría nada que abrir. */
+        .pv-mensaje.con-tag { margin: 20px 0 22px; }
+        .pv-tag {
+            display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+            padding: 15px 16px; border-radius: 18px; box-shadow: none;
+            border: 1.5px solid var(--nv); background: var(--nv-suave);
+            color: inherit; font: inherit;
+            -webkit-tap-highlight-color: transparent;
+            transition: transform .12s ease, background-color .3s ease, border-color .3s ease;
+        }
+        .pv-tag:active { transform: scale(0.985); box-shadow: none; }
+        .pv-tag b { color: var(--nv-texto); font-weight: 900; transition: color .3s ease; }
+        .pv-tag .flecha { flex: 0 0 18px; width: 18px; height: 18px; fill: var(--nv-texto); margin-left: auto; }
+
+        /* La lista va ENCIMA del porcentaje (1001), que se queda abajo tal cual: el gesto
+           de volver deshace un paso y el operador cae de nuevo en el porcentaje. */
+        #panel-pend {
+            --nv: #78909C;  --nv-suave: rgba(120,144,156,0.16);  --nv-texto: #B0BEC5;
+            position: fixed; inset: 0; z-index: 1001;
+            background: #0B2A41;
+            padding: 18px;
+            padding-top: calc(18px + env(safe-area-inset-top, 0px));
+            padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+            display: none; flex-direction: column; overflow: hidden;
+        }
+        #panel-pend.visible { display: flex; }
+
+        .pp-cabecera { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex: none; }
+        #pp-volver {
+            flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; padding: 0;
+            background: #0D3B5C; border: 1.5px solid rgba(255,255,255,0.15); color: #CFE3F2;
+            display: flex; align-items: center; justify-content: center; box-shadow: none;
+        }
+        body.modo-sol #pp-volver { background: #d8eaf5; border-color: #b8d4e6; color: #0A2F4F; }
+        #pp-volver svg { width: 24px; height: 24px; fill: currentColor; }
+        .pp-titulo { flex: 1; min-width: 0; text-align: left; }
+        .pp-titulo .r { display: block; font-size: .72rem; font-weight: 800; letter-spacing: 1.6px; color: #8FB7D9; }
+        body.modo-sol .pp-titulo .r { color: #2C6E9B; }
+        .pp-titulo .c { display: block; font-size: 1.3rem; font-weight: 900; line-height: 1.25; color: var(--nv-texto); }
+
+        /* SCROLLEA LA LISTA, NO LA PANTALLA: con 20 autos pendientes, SALIR tiene que
+           seguir donde llega el pulgar y no irse bajo el pliegue. */
+        #pp-lista {
+            flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;
+            display: flex; flex-direction: column; gap: 9px; width: 100%;
+        }
+        .pp-fila {
+            display: flex; align-items: center; gap: 11px; width: 100%; flex: none;
+            text-align: left; color: inherit; font: inherit; box-shadow: none;
+            background: #0D3B5C; border: 1px solid rgba(255,255,255,0.06);
+            border-left: 5px solid var(--nv); border-radius: 16px; padding: 13px 14px;
+            transition: transform .1s ease, border-color .3s ease;
+        }
+        body.modo-sol .pp-fila { background: #d8eaf5; border-color: #b8d4e6; border-left-color: var(--nv); }
+        .pp-fila:active { transform: scale(0.98); box-shadow: none; }
+        body.modo-sol .pp-fila .punto-tipo { box-shadow: 0 0 0 2px #0A2F4F; }
+        .pp-datos { flex: 1; min-width: 0; }
+        .pp-patente { display: block; font-size: 1.32rem; font-weight: 800; letter-spacing: .5px; color: #8FB7D9; }
+        body.modo-sol .pp-patente { color: #0A2F4F; }
+        .pp-hora { display: block; margin-top: 2px; font-size: .86rem; font-weight: 400; color: #B0BEC5; }
+        body.modo-sol .pp-hora { color: #3d6880; }
+        .pp-chevron { flex: 0 0 20px; width: 20px; height: 20px; fill: rgba(255,255,255,0.35); }
+        body.modo-sol .pp-chevron { fill: rgba(10,47,79,0.4); }
+
+        /* Cuando se revisa el último, la lista lo dice en vez de quedarse en blanco. */
+        .pp-vacio { margin: auto 0; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+        .pp-vacio .circ {
+            width: 92px; height: 92px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            background: var(--nv-suave); border: 2px solid var(--nv); color: var(--nv);
+        }
+        .pp-vacio .circ svg { width: 48px; height: 48px; fill: currentColor; }
+        .pp-vacio p { margin: 0; font-size: 1.08rem; font-weight: 700; line-height: 1.45; max-width: 24ch; color: #CFE3F2; }
+        body.modo-sol .pp-vacio p { color: #23506F; }
+
+        #btn-salir-pend {
+            margin-top: 14px; background: #37474F; color: #ECEFF1;
+            border: 1px solid #546E7A; padding: 18px; font-size: 1.3rem;
+            letter-spacing: 3px; flex: none;
+        }
+        body.modo-sol #btn-salir-pend { background: #CFD8DC; color: #263238; }
+        @media (max-height: 700px) {
+            .pv-mensaje.con-tag { margin: 14px 0; }
+            .pv-tag { padding: 13px 14px; }
+            #btn-salir-pend { margin-top: 10px; padding: 15px; }
         }
     </style>
 </head>
@@ -1270,6 +1367,22 @@
             </div>
         </div>
         <button id="btn-salir-verif" onclick="cerrarPanelVerif()">SALIR</button>
+    </div>
+
+    <!-- Las patentes que faltan por revisar. Se abre tocando el mensaje del porcentaje. -->
+    <div id="panel-pend" data-nivel="vacio">
+        <div class="pp-cabecera">
+            <button id="pp-volver" onclick="cerrarPanelPend()" aria-label="Volver al porcentaje">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+            </button>
+            <span class="pp-titulo">
+                <span class="r">POR REVISAR</span>
+                <span class="c" id="pp-cuenta">0 autos</span>
+            </span>
+            <span class="pv-vivo" id="pp-vivo">EN VIVO</span>
+        </div>
+        <div id="pp-lista"></div>
+        <button id="btn-salir-pend" onclick="cerrarTodoVerif()">SALIR</button>
     </div>
 
     <!-- Al tocar el botón verde: la observación es OPCIONAL. GUARDAR con la caja vacía
@@ -3490,6 +3603,7 @@
                 fichasPatentes = {};
                 let pendientes = 0;
                 let enPatio = 0, verificados = 0;
+                const porRevisar = [];
                 snapshot.docs.forEach((doc) => {
                     const d = doc.data();
                     fichasPatentes[doc.id] = fichaDePatente(d);
@@ -3497,10 +3611,14 @@
                     if (sigueEnPatio(d)) {
                         enPatio++;
                         if (verificacionVigente(d)) verificados++;
+                        else porRevisar.push({ patente: doc.id, punto: fichasPatentes[doc.id].punto,
+                                               orden: ordenEntrada(d), desde: desdeTexto(d) });
                     }
                 });
+                // El que lleva más rato esperando, primero: es el que nadie ha ido a ver.
+                porRevisar.sort((a, b) => a.orden < b.orden ? -1 : a.orden > b.orden ? 1 : 0);
                 pintarCuentaPendientes(pendientes);
-                pintarVerificacion(verificados, enPatio, snapshot.metadata.fromCache);
+                pintarVerificacion(verificados, enPatio, snapshot.metadata.fromCache, porRevisar);
                 repintarSugerencias();
             }, (err) => {
                 // Los cortes de red los resuelve Firestore solo. Un error acá, en cambio, MATA
@@ -3578,13 +3696,18 @@
 
         function faltanTexto(n) { return n === 1 ? "Falta 1 auto" : `Faltan ${n} autos`; }
 
+        // Cuando falta alguien el mensaje es el TAG, y dice la cuenta más el ánimo; cuando
+        // no falta nadie no hay nada que abrir y queda como texto.
         const NIVELES_VERIF = {
-            vacio:    { titulo: "PARKING VACÍO",         mensaje: () => "No hay autos en el parking para verificar." },
-            baja:     { titulo: "VERIFICACIÓN BAJA",     mensaje: (f) => `${faltanTexto(f)} por revisar. ¡A\u00A0recorrer el parking!` },
-            media:    { titulo: "VERIFICACIÓN MEDIA",    mensaje: (f) => `${faltanTexto(f)} por revisar. Vamos bien, sigue recorriendo.` },
-            alta:     { titulo: "VERIFICACIÓN ALTA",     mensaje: (f) => `${faltanTexto(f)} por revisar. ¡Queda poquito!` },
-            completa: { titulo: "VERIFICACIÓN COMPLETA", mensaje: () => "Todos los autos del parking están revisados. ¡Bien hecho!" },
+            vacio:    { titulo: "PARKING VACÍO",         texto: "No hay autos en el parking para verificar." },
+            baja:     { titulo: "VERIFICACIÓN BAJA",     animo: "¡A\u00A0recorrer el parking!" },
+            media:    { titulo: "VERIFICACIÓN MEDIA",    animo: "Vamos bien, sigue recorriendo." },
+            alta:     { titulo: "VERIFICACIÓN ALTA",     animo: "¡Queda poquito!" },
+            completa: { titulo: "VERIFICACIÓN COMPLETA", texto: "Todos los autos del parking están revisados. ¡Bien hecho!" },
         };
+
+        const FLECHA_TAG = '<svg class="flecha" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/></svg>';
+        const CHEVRON_FILA = '<svg class="pp-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z"/></svg>';
 
         // Un ticket finalizado ya pagó y se fue; un pase con salida marcada, también.
         function sigueEnPatio(data) {
@@ -3607,10 +3730,29 @@
         }
 
         const panelVerif = document.getElementById("panel-verif");
+        const panelPend = document.getElementById("panel-pend");
         let verifMostrado = { pct: 0, nivel: null };
         let verifAnim = null;
 
-        function pintarVerificacion(verificados, total, sinSenal) {
+        // Para ordenar por antigüedad. La fecha viene DD-MM-AAAA, que no se ordena sola;
+        // el auto sin fecha se va al final en vez de colarse adelante.
+        function ordenEntrada(data) {
+            const f = String((data && data.fecha) || "").split("-");
+            const dia = f.length === 3 ? f[2] + f[1] + f[0] : "99999999";
+            return dia + " " + String((data && data.hora) || "");
+        }
+
+        // Lo que lleva esperando: la hora, y el día sólo si entró antes de hoy.
+        function desdeTexto(data) {
+            const hora = String((data && data.hora) || "").trim() || "--:--";
+            const fecha = String((data && data.fecha) || "").trim();
+            const dia = fecha && fecha !== fechaDeHoy() ? fecha.slice(0, 5) + " " : "";
+            const tipo = String((data && data.tipo) || "").toLowerCase().trim();
+            const cual = tipo === "pase diario" ? " · Pase diario" : tipo === "ticket por minuto" ? " · Por minuto" : "";
+            return `Ingresó ${dia}${hora}${cual}`;
+        }
+
+        function pintarVerificacion(verificados, total, sinSenal, porRevisar) {
             try {
                 const v = Math.max(0, Math.min(verificados, total));
                 const pct = porcentajeVerif(v, total);
@@ -3639,11 +3781,14 @@
                 document.getElementById("pv-relleno").style.width = largo + "%";
                 document.getElementById("pv-total").textContent = total;
                 document.getElementById("pv-verificados").textContent = v;
-                document.getElementById("pv-mensaje").textContent = NIVELES_VERIF[nivel].mensaje(total - v);
+                pintarMensajeVerif(nivel, total - v);
 
                 const vivo = document.getElementById("pv-vivo");
                 vivo.textContent = sinSenal ? "SIN SEÑAL" : "EN VIVO";
                 vivo.classList.toggle("sin-senal", !!sinSenal);
+
+                panelPend.dataset.nivel = nivel;
+                pintarPorRevisar(porRevisar || [], sinSenal);
 
                 animarPorcentaje(verifMostrado.pct, total > 0 ? pct : null);
                 verifMostrado = { pct, nivel };
@@ -3672,6 +3817,95 @@
             verifAnim = requestAnimationFrame(paso);
         }
 
+        // ════════════════════════════════════════════════════════════════════
+        //  LAS PATENTES QUE FALTAN POR REVISAR (pedido suyo del 29-11-2026)
+        //
+        //  *"que la frase «Faltan X autos por revisar» sea un tag clickeable: al
+        //  presionar, el operador verá el listado de patentes pendientes"*.
+        //
+        //  La lista sale del MISMO oyente del porcentaje: ni una lectura más de Firestore,
+        //  y lo que verifica otro teléfono desaparece solo de la pantalla abierta.
+        // ════════════════════════════════════════════════════════════════════
+        function pintarMensajeVerif(nivel, faltan) {
+            const caja = document.getElementById("pv-mensaje");
+            const n = NIVELES_VERIF[nivel];
+            if (!faltan) {                       // nada que abrir: queda como texto
+                caja.classList.remove("con-tag");
+                caja.textContent = n.texto;
+                return;
+            }
+            caja.classList.add("con-tag");
+            caja.innerHTML = `<button type="button" class="pv-tag" onclick="abrirPanelPend()">` +
+                `<span><b>${faltanTexto(faltan)}</b> por revisar. ${n.animo}</span>${FLECHA_TAG}</button>`;
+        }
+
+        function pintarPorRevisar(lista, sinSenal) {
+            document.getElementById("pp-cuenta").textContent =
+                lista.length === 1 ? "1 auto" : `${lista.length} autos`;
+            const vivo = document.getElementById("pp-vivo");
+            vivo.textContent = sinSenal ? "SIN SEÑAL" : "EN VIVO";
+            vivo.classList.toggle("sin-senal", !!sinSenal);
+
+            const caja = document.getElementById("pp-lista");
+            // Se conserva el scroll: si entra un auto mientras el operador va bajando, la
+            // lista no se le devuelve al principio bajo el dedo.
+            const scroll = caja.scrollTop;
+            caja.innerHTML = lista.length
+                ? lista.map((a) => `<button type="button" class="pp-fila" data-patente="${escHtml(a.patente)}"` +
+                    ` onclick="verFichaPorRevisar(this.dataset.patente)">` +
+                    `<span class="punto-tipo ${a.punto || ""}"></span>` +
+                    `<span class="pp-datos"><span class="pp-patente">${escHtml(a.patente)}</span>` +
+                    `<span class="pp-hora">${escHtml(a.desde)}</span></span>${CHEVRON_FILA}</button>`).join("")
+                : `<div class="pp-vacio"><span class="circ">${ICONOS_VERIF.completa}</span>` +
+                  `<p>No queda ninguno por revisar. ¡Bien hecho!</p></div>`;
+            caja.scrollTop = scroll;
+        }
+
+        function abrirPanelPend() {
+            if (panelPend.classList.contains("visible")) return;
+            panelPend.classList.add("visible");
+            document.getElementById("pp-lista").scrollTop = 0;
+            // Se anota como un paso aparte, y se deja dicho que el porcentaje sigue abierto
+            // debajo: así el gesto de volver deshace UN paso y no dos.
+            try { history.pushState({ panelVerif: true, panelPend: true }, ""); } catch (e) {}
+        }
+
+        function cerrarPanelPend() {
+            if (!panelPend.classList.contains("visible")) return;
+            if (history.state && history.state.panelPend) { history.back(); return; }
+            panelPend.classList.remove("visible");
+        }
+
+        // SALIR, desde la lista, cierra las dos pantallas de una: el operador quiere volver
+        // al Verificador, no al porcentaje que ya miró.
+        function cerrarTodoVerif() {
+            if (history.state && history.state.panelPend) { history.go(-2); return; }
+            panelPend.classList.remove("visible");
+            cerrarPanelVerif();
+        }
+
+        // Al tocar una patente: se cierran las dos pantallas y se abre su ficha, lista para
+        // verificarla ahí mismo. La ficha se abre DESPUÉS de que el historial terminó de
+        // volver: su propio pushState se cruzaría con los dos pasos que vienen en camino.
+        function verFichaPorRevisar(patente) {
+            const abrir = () => {
+                panelPend.classList.remove("visible");
+                panelVerif.classList.remove("visible");
+                seleccionarPatente(patente);
+            };
+            if (!(history.state && history.state.panelPend)) { abrir(); return; }
+            let hecho = false;
+            const seguir = () => {
+                if (hecho) return;
+                hecho = true;
+                window.removeEventListener("popstate", seguir);
+                setTimeout(abrir, 0);
+            };
+            window.addEventListener("popstate", seguir);
+            setTimeout(seguir, 400);         // si el navegador no avisa, la ficha igual se abre
+            history.go(-2);
+        }
+
         // Se abre y se cierra igual que el panel del resultado: se anota en el historial,
         // así el gesto de volver del teléfono la cierra en vez de salirse de la app.
         function abrirPanelVerif() {
@@ -3696,15 +3930,21 @@
             panelVerif.classList.remove("visible");
         }
 
+        // El gesto de volver deshace un paso: de la lista al porcentaje, y del porcentaje
+        // al Verificador. Se mira el estado al que se LLEGÓ, no el que se dejó.
         window.addEventListener("popstate", () => {
-            if (panelVerif.classList.contains("visible")) panelVerif.classList.remove("visible");
+            const st = history.state || {};
+            if (!st.panelPend) panelPend.classList.remove("visible");
+            if (!st.panelVerif) panelVerif.classList.remove("visible");
         });
 
         document.querySelector(".brand-title.tocable").addEventListener("keydown", (e) => {
             if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrirPanelVerif(); }
         });
         document.addEventListener("keydown", (e) => {
-            if (e.key === "Escape") cerrarPanelVerif();
+            if (e.key !== "Escape") return;
+            if (panelPend.classList.contains("visible")) { cerrarPanelPend(); return; }
+            cerrarPanelVerif();
         });
 
         pintarVerificacion(0, 0, false);
