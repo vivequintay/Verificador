@@ -4,6 +4,11 @@ Pedido suyo (26-10-2026): bajo la tarjeta de un auto registrado, un gran boton v
 dejar constancia de que el operador lo vio en el patio, con una observacion opcional. El
 siguiente operador ve "VERIFICADO" con el nombre de quien fue y la observacion.
 
+Pedido suyo (28-11-2026): *"que se puedan agregar observaciones sobre otras [...] un listado
+clickeable. Ejemplo: nombreoperador - observacion 1. Mismo formato actual"*. El recuadro
+ambar lista una por linea, "operador - observacion", y tocarlo abre la misma ventana para
+sumar otra. Se suman con arrayUnion: dos telefonos agregando a la vez no se pisan.
+
 Usa la misma maquinaria que `probar_sin_senal.py`: el Verificador servido en localhost,
 Firestore y el inicio de sesion bloqueados, la sesion simulada. Los autos se crean en la
 memoria local del telefono de prueba, que se borra al terminar: nada llega a la nube.
@@ -46,6 +51,8 @@ def crear(page, patente, **campos):
         if (d.fecha === '__HOY__') d.fecha = fechaDeHoy();
         if (d.verificacion && d.verificacion.ingreso === '__OTRA__')
             d.verificacion.ingreso = fechaDeHoy() + ' 08:00:00';
+        if (d.verificacion && d.verificacion.ingreso === '__ESTA__')
+            d.verificacion.ingreso = d.fecha + ' ' + d.hora;
         db.collection('activos').doc(d.patente).set(d);
     }""", doc)
 
@@ -108,6 +115,9 @@ def main():
                   verificacion={"por": "Antiguo", "hora": "08:30", "obs": "de otra estadia",
                                 "ingreso": "__OTRA__"})
             crear(page, "ZZ1005", tipo="Pase Diario", pago="SI", status="PAGADO")
+            crear(page, "ZZ1006", tipo="Pase Diario", pago="SI", status="PAGADO",
+                  verificacion={"por": "Antigua", "hora": "09:10", "obs": "Sin tapa de bencina",
+                                "ingreso": "__ESTA__"})
 
             # 1. VERIFICAR sin patente: el aviso va en la caja, no en el panel.
             page.fill("#inputPatente", "")
@@ -160,6 +170,13 @@ def main():
                   v.get("por") == "Marcela" and v.get("uid") == "prueba-sin-senal" and v.get("hora")
                   and v.get("obs") == "Ventana trasera abierta"
                   and v.get("ingreso") == f"{guardado['fecha']} 10:00:00", str(v))
+            lista = v.get("observaciones") or []
+            anota("y la observacion tambien como la primera de la lista",
+                  len(lista) == 1 and lista[0].get("por") == "Marcela"
+                  and lista[0].get("texto") == "Ventana trasera abierta" and bool(lista[0].get("hora")), str(lista))
+            anota("en el recuadro: 'operador - observacion'",
+                  "Marcela - Ventana trasera abierta" in texto_de(page, ".obs-verificado .obs-lista"),
+                  texto_de(page, ".obs-verificado"))
             anota("no toca nada mas del auto", guardado.get("status") == "PAGADO"
                   and guardado.get("pago") == "SI" and guardado.get("tipo") == "Pase Diario")
 
@@ -180,6 +197,7 @@ def main():
             page.wait_for_timeout(800)
             anota("sin observacion queda verificado, sin aviso ambar",
                   hay(page, ".tag-verificado") and not hay(page, ".obs-verificado"))
+            anota("pero se puede sumar la primera", "AGREGAR OBSERVACIÓN" in texto_de(page, ".btn-agregar-obs"))
             foto(page, "5 verificado sin observacion")
 
             # 6. Lo que NO se verifica, y la verificacion de OTRA estadia.
@@ -215,6 +233,92 @@ def main():
             page.evaluate("() => toggleBooth(false)")
             anota("CANCELAR no verifica", not page.evaluate("""() => db.collection('activos').doc('ZZ1005')
                 .get({source: 'cache'}).then((s) => !!s.data().verificacion)"""))
+
+            # 9. OBSERVACIONES EN LISTA: otro operador suma una a la que ya habia.
+            como(page, "Pedro")
+            consultar(page, "ZZ1001")
+            page.click("#display-resultado .obs-verificado")
+            page.wait_for_timeout(200)
+            anota("tocar el recuadro abre la misma ventana de Observaciones", page.evaluate(
+                "() => getComputedStyle(document.getElementById('modal-obs')).display") == "flex")
+            page.click("#obs-guardar")
+            page.wait_for_timeout(300)
+            anota("al sumar, vacia no se guarda: lo dice y la ventana sigue",
+                  "Escribe la observación" in page.evaluate("() => document.getElementById('obs-error').textContent")
+                  and page.evaluate("() => getComputedStyle(document.getElementById('modal-obs')).display") == "flex")
+            page.fill("#obs-texto", "Rayon puerta izquierda")
+            page.click("#obs-guardar")
+            page.wait_for_timeout(800)
+            items = page.evaluate("""() => [...document.querySelectorAll('#display-resultado .obs-lista li')]
+                .map((li) => li.innerText.replace(/\\s+/g, ' ').trim())""")
+            anota("quedan las dos, en orden, 'operador - observacion'",
+                  items == ["Marcela - Ventana trasera abierta", "Pedro - Rayon puerta izquierda"], str(items))
+            anota("con dos, el titulo pasa a Observaciones",
+                  texto_de(page, ".obs-verificado b") == "Observaciones", texto_de(page, ".obs-verificado b"))
+            anota("sumar no cambia quien verifico", "Marcela" in texto_de(page, ".tag-verificado")
+                  and "Pedro" not in texto_de(page, ".tag-verificado"))
+            foto(page, "6 lista de observaciones")
+            v = page.evaluate("""() => db.collection('activos').doc('ZZ1001').get({source: 'cache'})
+                .then((s) => s.data().verificacion)""")
+            anota("en el documento: la verificacion intacta y la lista con las dos",
+                  v.get("por") == "Marcela" and v.get("obs") == "Ventana trasera abierta"
+                  and [o.get("por") for o in v.get("observaciones", [])] == ["Marcela", "Pedro"], str(v))
+
+            # 10. Dos telefonos a la vez: este tiene la tarjeta abierta desde ANTES de que el
+            # otro sumara la suya. Lo que agrega no puede borrar la del otro.
+            consultar(page, "ZZ1001")
+            # Sin red la promesa de update() se cumple recien al llegar al servidor: no se espera.
+            page.evaluate("""() => { db.collection('activos').doc('ZZ1001').update({
+                'verificacion.observaciones': firebase.firestore.FieldValue.arrayUnion(
+                    { por: 'Jose', uid: 'otro', hora: '12:00', fecha: fechaDeHoy(), texto: 'Luz encendida' }) }); }""")
+            page.wait_for_timeout(300)
+            page.click("#display-resultado .obs-verificado")
+            page.fill("#obs-texto", "Alarma sonando")
+            page.click("#obs-guardar")
+            page.wait_for_timeout(800)
+            items = page.evaluate("""() => [...document.querySelectorAll('#display-resultado .obs-lista li')]
+                .map((li) => li.innerText.replace(/\\s+/g, ' ').trim())""")
+            anota("dos telefonos sumando a la vez: no se pisan", items == [
+                "Marcela - Ventana trasera abierta", "Pedro - Rayon puerta izquierda",
+                "Jose - Luz encendida", "Pedro - Alarma sonando"], str(items))
+
+            # 11. Verificado sin observacion: la primera se suma desde el "+ AGREGAR".
+            consultar(page, "ZZ1002")
+            page.click("#display-resultado .btn-agregar-obs")
+            page.fill("#obs-texto", "Neumatico bajo")
+            foto(page, "7 agregar observacion")
+            page.click("#obs-guardar")
+            page.wait_for_timeout(800)
+            anota("sin observacion: '+ AGREGAR' suma la primera y aparece el recuadro",
+                  hay(page, ".obs-verificado") and not hay(page, ".btn-agregar-obs")
+                  and "Pedro - Neumatico bajo" in texto_de(page, ".obs-lista")
+                  and texto_de(page, ".obs-verificado b") == "Observación")
+
+            # 12. Un auto verificado ANTES de la lista (solo `obs`): se ve igual, y al sumar
+            # la vieja pasa a la lista como la primera.
+            consultar(page, "ZZ1006")
+            anota("verificado con el formato de antes: su observacion se ve como la primera",
+                  "Antigua - Sin tapa de bencina" in texto_de(page, ".obs-lista"), texto_de(page, ".obs-verificado"))
+            page.click("#display-resultado .obs-verificado")
+            page.fill("#obs-texto", "Abollon")
+            page.click("#obs-guardar")
+            page.wait_for_timeout(800)
+            v = page.evaluate("""() => db.collection('activos').doc('ZZ1006').get({source: 'cache'})
+                .then((s) => s.data().verificacion)""")
+            anota("al sumar, la vieja entra a la lista antes que la nueva",
+                  [(o.get("por"), o.get("texto")) for o in v.get("observaciones", [])]
+                  == [("Antigua", "Sin tapa de bencina"), ("Pedro", "Abollon")]
+                  and v.get("obs") == "Sin tapa de bencina", str(v))
+            foto(page, "8 lista con la de antes")
+
+            # 13. Con teclado: Enter sobre el recuadro tambien abre.
+            consultar(page, "ZZ1006")
+            page.focus("#display-resultado .obs-verificado")
+            page.keyboard.press("Enter")
+            page.wait_for_timeout(200)
+            anota("Enter sobre el recuadro abre la ventana", page.evaluate(
+                "() => getComputedStyle(document.getElementById('modal-obs')).display") == "flex")
+            page.click("#obs-cancelar")
 
             anota("sin errores de JavaScript ni avisos", not errores, "; ".join(errores)[:200])
             ctx.close()

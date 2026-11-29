@@ -648,6 +648,36 @@
         .obs-verificado b { display: block; margin-bottom: 2px; }
         body.modo-sol .obs-verificado { color: #8A5A00; background: rgba(255,179,0,0.16); }
 
+        /* ─── OBSERVACIONES EN LISTA (pedido suyo del 28-11-2026) ───
+           "Que se puedan agregar observaciones sobre otras [...] un listado clickeable.
+           Ejemplo: nombreoperador - observación 1. Mismo formato actual, mismo todo, solo
+           cambia el mecanismo." El recuadro ámbar es el mismo; adentro va una por línea, y
+           tocarlo abre la misma ventana para sumar otra. */
+        .obs-verificado.tocable { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .obs-verificado.tocable:active { transform: scale(0.98); }
+        .obs-verificado .obs-cuerpo { flex: 1; min-width: 0; }
+        .obs-lista { list-style: none; margin: 0; padding: 0; }
+        .obs-lista li { padding: 5px 0; }
+        .obs-lista li + li { border-top: 1px solid rgba(255,179,0,0.28); }
+        .obs-lista .quien { font-weight: 800; }
+        .obs-agregar {
+            display: block; margin-top: 8px; padding-top: 8px;
+            border-top: 1px dashed rgba(255,179,0,0.55);
+            font-weight: 800; font-size: .9rem; letter-spacing: .6px;
+        }
+        /* Verificado sin ninguna observación: no hay nada que mirar, así que no va el
+           recuadro ámbar ("ojo"), sólo la forma de sumar la primera. */
+        .btn-agregar-obs {
+            align-self: stretch; margin-top: 12px; padding: 12px 14px; border-radius: 14px;
+            border: 2px dashed rgba(255,179,0,0.55); color: #FFD54F;
+            font-weight: 800; font-size: .95rem; letter-spacing: .6px; text-align: center;
+            cursor: pointer; -webkit-tap-highlight-color: transparent;
+        }
+        .btn-agregar-obs:active { transform: scale(0.98); }
+        body.modo-sol .obs-lista li + li { border-top-color: rgba(138,90,0,0.25); }
+        body.modo-sol .obs-agregar { border-top-color: rgba(138,90,0,0.45); }
+        body.modo-sol .btn-agregar-obs { color: #8A5A00; border-color: rgba(138,90,0,0.5); }
+
         /* Encima del panel de resultado (1000) y del de salidas (1100); debajo de los
            destellos de color, que no se cruzan con esta ventana. */
         #modal-obs {
@@ -2577,15 +2607,52 @@
             return v.ingreso === estadiaDe(data) ? v : null;
         }
 
+        // ─── OBSERVACIONES EN LISTA (pedido suyo del 28-11-2026) ───
+        //  Una verificación puede juntar varias observaciones, de quien sea, en cualquier
+        //  momento de la estadía: `verificacion.observaciones`, una lista de
+        //  { por, uid, hora, fecha, texto }. Se suman con `arrayUnion`, que es atómico: dos
+        //  operadores agregando a la vez no se pisan.
+        //
+        //  `obs` SIGUE ESCRIBIÉNDOSE con la primera, al verificar: es lo que lee la caja que
+        //  todavía no sabe de la lista, y así no se queda sin observación mientras tanto.
+        //
+        //  LAS DE ANTES. Un auto verificado antes de esto trae sólo `obs`: se muestra como
+        //  la primera de la lista y, al sumar otra, se escribe en la lista junto con la nueva.
+        function observacionesDe(v) {
+            if (!v) return [];
+            if (Array.isArray(v.observaciones)) {
+                return v.observaciones
+                    .filter((o) => o && String(o.texto || "").trim())
+                    .map((o) => ({ por: String(o.por || ""), texto: String(o.texto).trim() }));
+            }
+            const obs = String(v.obs || "").trim();
+            return obs ? [{ por: String(v.por || ""), texto: obs }] : [];
+        }
+
+        // Lo que se mostró de cada auto, para saber al sumar si hay que pasar la vieja a la lista.
+        const verifEnPantalla = {};
+
         // Lo que va bajo la tarjeta. Todo lo que escribió un operador pasa por `escHtml`:
         // la observación se pinta en el teléfono de OTRO operador y en la caja.
         function bloqueVerificacion(patente, data) {
             const v = verificacionVigente(data);
             if (v) {
-                const obs = String(v.obs || "").trim();
+                verifEnPantalla[patente] = v;
+                const lista = observacionesDe(v);
+                const datos = `data-patente="${escHtml(patente)}" data-ingreso="${escHtml(estadiaDe(data))}"
+                        role="button" tabindex="0"
+                        onclick="abrirObservaciones(this.dataset.patente, this.dataset.ingreso, 'agregar')"`;
+                const obsHtml = lista.length
+                    ? `<div class="obs-verificado tocable" ${datos}>${ICONO_OBS}<span class="obs-cuerpo">
+                            <b>${lista.length === 1 ? "Observación" : "Observaciones"}</b>
+                            <ul class="obs-lista">${lista.map((o) =>
+                                `<li><span class="quien">${escHtml(o.por)}</span> - ${escHtml(o.texto)}</li>`).join("")}</ul>
+                            <span class="obs-agregar">+ AGREGAR OBSERVACIÓN</span>
+                        </span></div>`
+                    : `<div class="btn-agregar-obs" ${datos}>+ AGREGAR OBSERVACIÓN</div>`;
                 return `<div class="verif-bloque">
                     <span class="tag-verificado">${ICONO_CHECK}VERIFICADO · ${escHtml(v.por)} · ${escHtml(v.hora)}</span>
-                    ${obs ? `<div class="obs-verificado">${ICONO_OBS}<span><b>Observación</b>${escHtml(obs)}</span></div>` : ""}
+                    ${obsHtml}
                 </div>`;
             }
             return `<div class="verif-bloque">
@@ -2595,15 +2662,17 @@
             </div>`;
         }
 
-        let obsPendiente = null;          // { patente, ingreso } mientras la ventana está abierta
+        // { patente, ingreso, modo } mientras la ventana está abierta. `modo` es 'verificar'
+        // (el botón verde: la observación es opcional) o 'agregar' (sumar una a la lista).
+        let obsPendiente = null;
 
-        function abrirObservaciones(patente, ingreso) {
+        function abrirObservaciones(patente, ingreso, modo) {
             // En modo caseta el resultado se borra solo a los 3,5 s: tocar el botón verde
             // lo detiene, o la pantalla se iría mientras escribe la observación.
             if (boothTimer) { clearTimeout(boothTimer); boothTimer = null; }
             const cd = document.querySelector("#display-resultado .booth-countdown");
             if (cd) cd.remove();
-            obsPendiente = { patente, ingreso };
+            obsPendiente = { patente, ingreso, modo: modo === "agregar" ? "agregar" : "verificar" };
             document.getElementById("obs-texto").value = "";
             document.getElementById("obs-error").textContent = "";
             document.getElementById("obs-guardar").disabled = false;
@@ -2616,23 +2685,40 @@
             obsPendiente = null;
         }
 
+        // La lista y el "+ AGREGAR" son botones aunque no sean <button> (el estilo general
+        // de los botones los volvería bloques de 1,3 rem): con teclado, Enter también abre.
+        document.getElementById("display-resultado").addEventListener("keydown", (e) => {
+            const b = e.target.closest && e.target.closest('[role="button"][data-patente]');
+            if (b && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); b.click(); }
+        });
+
         async function guardarVerificacion() {
             const p = obsPendiente;
             if (!p) return;
             const error = document.getElementById("obs-error");
             if (!uidActual) { error.textContent = "Tu sesión expiró. Vuelve a iniciar sesión."; return; }
+            const texto = document.getElementById("obs-texto").value.trim().slice(0, 200);
+            // Sumar una vacía no deja nada: al verificar sí vale vacía, como siempre.
+            if (p.modo === "agregar" && !texto) { error.textContent = "Escribe la observación."; return; }
             const btn = document.getElementById("obs-guardar");
             btn.disabled = true;
-            const escritura = db.collection("activos").doc(p.patente).update({
-                verificacion: {
-                    por: usuarioActual || "",
-                    uid: uidActual,
-                    hora: _hm(new Date()),
-                    fecha: fechaDeHoy(),
-                    obs: document.getElementById("obs-texto").value.trim().slice(0, 200),
-                    ingreso: p.ingreso,
-                },
-            });
+            const quien = { por: usuarioActual || "", uid: uidActual, hora: _hm(new Date()), fecha: fechaDeHoy() };
+            let cambio;
+            if (p.modo === "agregar") {
+                const v = verifEnPantalla[p.patente] || {};
+                // Verificado antes de la lista: su observación entra como la primera.
+                const vieja = String(v.obs || "").trim();
+                const sembrar = !Array.isArray(v.observaciones) && vieja
+                    ? [{ por: String(v.por || ""), uid: String(v.uid || ""), hora: String(v.hora || ""),
+                         fecha: String(v.fecha || ""), texto: vieja }]
+                    : [];
+                cambio = { "verificacion.observaciones":
+                    firebase.firestore.FieldValue.arrayUnion(...sembrar, { ...quien, texto }) };
+            } else {
+                cambio = { verificacion: { ...quien, obs: texto, ingreso: p.ingreso,
+                                           observaciones: texto ? [{ ...quien, texto }] : [] } };
+            }
+            const escritura = db.collection("activos").doc(p.patente).update(cambio);
             let r;
             try {
                 r = await aTiempo(escritura);
