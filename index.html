@@ -542,6 +542,32 @@
         }
         .cobro-metodo.elegido { background: #fff; color: #0A2F4F; border-color: #fff; }
         #cobro-error { color: #FF8A80; font-weight: 700; min-height: 1.2em; margin: 10px 0 0; font-size: .95rem; }
+        /* Calculadora de efectivo (04-12-2026): la misma de la caja —PAGA CON, billetes,
+           VUELTO o FALTAN— en tamaño de dedo. */
+        #cobro-efectivo { margin-top: 12px; padding: 12px; border-radius: 14px; background: rgba(0,0,0,.18); text-align: left; }
+        #cobro-efectivo .rotulo { display: block; margin-bottom: 6px; }
+        #cobro-paga {
+            width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 12px;
+            border: 2px solid #8FB7D9; background: #fdfdfd; color: #0A2F4F; outline: none;
+            font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 1.8rem; font-weight: 900;
+            text-align: center; font-variant-numeric: tabular-nums;
+        }
+        .cobro-billetes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }
+        .cobro-billetes button {
+            padding: 10px 0; border-radius: 10px; font-size: .82rem; letter-spacing: 0;
+            background: rgba(255,255,255,.10); color: #fff; border: 1px solid rgba(143,183,217,.35); box-shadow: none;
+        }
+        .cobro-billetes button.elegido { background: #fff; color: #0A2F4F; border-color: #fff; }
+        #cobro-vuelto { margin: 10px 0 0; text-align: center; font-size: 1.25rem; font-weight: 900; letter-spacing: .5px; font-variant-numeric: tabular-nums; }
+        #cobro-vuelto.ok    { color: #69F0AE; }
+        #cobro-vuelto.falta { color: #FF8A80; }
+        #cobro-vuelto.nada  { color: #FFB74D; }
+        body.modo-sol #cobro-efectivo { background: #EEF4F8; }
+        body.modo-sol .cobro-billetes button { background: #E3EDF5; color: #0A2F4F; border-color: #b8d4e6; }
+        body.modo-sol .cobro-billetes button.elegido { background: #0A2F4F; color: #fff; border-color: #0A2F4F; }
+        body.modo-sol #cobro-vuelto.ok { color: #00913B; }
+        body.modo-sol #cobro-vuelto.falta { color: #C62828; }
+        body.modo-sol #cobro-vuelto.nada { color: #A15C00; }
         #cobro-confirmar {
             margin-top: 10px; padding: 18px; font-size: 1.2rem;
             background: linear-gradient(135deg, #00C853, #00913B); color: #fff;
@@ -1478,6 +1504,19 @@
                 <div class="cobro-metodos">
                     <button class="cobro-metodo" data-metodo="Efectivo" onclick="elegirMetodoCobro('Efectivo')">EFECTIVO</button>
                     <button class="cobro-metodo" data-metodo="Tarjeta" onclick="elegirMetodoCobro('Tarjeta')">TARJETA</button>
+                </div>
+                <div id="cobro-efectivo" style="display:none;">
+                    <label class="rotulo" for="cobro-paga">PAGA CON</label>
+                    <input id="cobro-paga" type="text" inputmode="numeric" autocomplete="off"
+                           spellcheck="false" placeholder="$0" oninput="alEscribirPaga(this)">
+                    <div class="cobro-billetes">
+                        <button data-billete="1000" onclick="pagaConBillete(1000)">$1.000</button>
+                        <button data-billete="2000" onclick="pagaConBillete(2000)">$2.000</button>
+                        <button data-billete="5000" onclick="pagaConBillete(5000)">$5.000</button>
+                        <button data-billete="10000" onclick="pagaConBillete(10000)">$10.000</button>
+                        <button data-billete="20000" onclick="pagaConBillete(20000)">$20.000</button>
+                    </div>
+                    <p id="cobro-vuelto" class="nada">VUELTO: $0</p>
                 </div>
                 <button id="cobro-confirmar" onclick="confirmarCobro()" disabled>ELIGE EFECTIVO O TARJETA</button>
             </div>
@@ -3208,10 +3247,11 @@
         //  el cobro sigue ahí.
         const COBRO_METODOS = ["Efectivo", "Tarjeta"];   // tal cual los escribe la caja
         const COBRO_ESPERA_MS = 12000;   // lo que se espera al servidor antes de rendirse
-        const COBRO_TICK_MS = 5000;      // el monto se recalcula solo mientras se mira
+        // Los billetes de la caja (`_DENOMS` en cobro_mixin): tocar uno RELLENA "PAGA CON",
+        // no suma, igual que allá.
+        const COBRO_BILLETES = [1000, 2000, 5000, 10000, 20000];
         let cobroConfig = null;          // { tarifa_minuto, tope, tope_frecuente, por, fecha }
         let cobroActual = null;          // lo que está en la ventana
-        let cobroTimer = null;
 
         function esAdmin() { return rolActual === "administrador"; }
 
@@ -3259,9 +3299,13 @@
             const d = new Date(+f[2], +f[1] - 1, +f[0], hh, mm, ss);
             return isNaN(d.getTime()) ? null : d;
         }
+        // EL TIEMPO COMO LO ESCRIBE LA CAJA en su ventana de pago (`preguntar_metodo_pago`):
+        // "42 MIN", "1 HORA 5 MIN", "2 HORAS 30 MIN". Son los minutos COMPLETOS que se
+        // cobran, no los que van corriendo: lo que se lee es exactamente lo que se paga.
         function cobroDuracion(mins) {
-            if (mins < 60) return mins + " min";
-            return mins + " min (" + Math.floor(mins / 60) + "h " + String(mins % 60).padStart(2, "0") + "m)";
+            if (mins < 60) return mins + " MIN";
+            const h = Math.floor(mins / 60);
+            return h + (h === 1 ? " HORA " : " HORAS ") + (mins % 60) + " MIN";
         }
 
         // La configuración se lee al entrar como administrador y al abrir el panel. Desde
@@ -3302,6 +3346,8 @@
             document.getElementById("cobro-cuerpo").style.display = "none";
             document.getElementById("cobro-configurar").style.display = "none";
             document.querySelectorAll(".cobro-metodo").forEach((b) => b.classList.remove("elegido"));
+            document.getElementById("cobro-efectivo").style.display = "none";
+            document.getElementById("cobro-paga").value = "";
             cobroError("Calculando…");
             document.getElementById("cobro-modal").style.display = "flex";
 
@@ -3343,16 +3389,19 @@
             cobroError("");
             document.getElementById("cobro-cuerpo").style.display = "block";
             pintarCobro();
-            if (cobroTimer) clearInterval(cobroTimer);
-            cobroTimer = setInterval(pintarCobro, COBRO_TICK_MS);
         }
 
-        // El monto que se ve es el que se cobra: se recalcula al minuto y CONFIRMAR usa este.
+        // EL MONTO SE CONGELA AL ABRIR LA VENTANA, como en la caja: `procesar_salida` calcula
+        // los minutos y el cobro una vez y la pasarela cobra ESE número. Si se moviera solo
+        // mientras el cliente cuenta los billetes, el vuelto calculado dejaría de servir.
+        // Para un monto al día se cierra y se vuelve a abrir.
         function pintarCobro() {
             const c = cobroActual;
             if (!c || !c.listo) return;
-            c.mins = cobroMinutos(c.ini, new Date());
-            c.monto = cobroMonto(c.mins, c.cfg, c.esFrec);
+            if (c.monto === undefined) {
+                c.mins = cobroMinutos(c.ini, new Date());
+                c.monto = cobroMonto(c.mins, c.cfg, c.esFrec);
+            }
             const techo = c.esFrec ? c.cfg.tope_frecuente : c.cfg.tope;
             document.getElementById("cobro-tiempo").textContent = cobroDuracion(c.mins);
             document.getElementById("cobro-total").textContent = pesos(c.monto);
@@ -3364,9 +3413,11 @@
         function pintarConfirmarCobro() {
             const c = cobroActual, b = document.getElementById("cobro-confirmar");
             if (!c || !c.listo) return;
-            b.disabled = !c.metodo || !!c.enCurso || !(c.monto > 0);
+            const efectivoMal = c.metodo === "Efectivo" && !cobroVuelto(c).ok;
+            b.disabled = !c.metodo || !!c.enCurso || !(c.monto > 0) || efectivoMal;
             b.textContent = c.enCurso ? "COBRANDO…"
                 : !(c.monto > 0) ? "MONTO $0: REVISA LAS TARIFAS"
+                : efectivoMal ? "INGRESA CON CUÁNTO PAGA"
                 : c.metodo ? "COBRAR " + pesos(c.monto) + " · " + c.metodo.toUpperCase()
                 : "ELIGE EFECTIVO O TARJETA";
         }
@@ -3375,14 +3426,65 @@
             cobroActual.metodo = m;
             document.querySelectorAll(".cobro-metodo").forEach((b) =>
                 b.classList.toggle("elegido", b.dataset.metodo === m));
+            // La calculadora sólo en efectivo; al cambiar de medio parte vacía.
+            cobroActual.paga = null;
+            document.getElementById("cobro-paga").value = "";
+            document.getElementById("cobro-efectivo").style.display = m === "Efectivo" ? "block" : "none";
             cobroError("");
+            pintarVuelto();
+        }
+
+        // ─── LA CALCULADORA DE EFECTIVO (pedido suyo del 04-12-2026) ───
+        //  *"no me podría dar un vuelto a dar 2354,7 pesos"*. Lo que se recibe es un número
+        //  ENTERO de pesos: se descarta todo lo que no sea dígito (como la caja, que borra
+        //  puntos y comas), y se muestra con puntos de miles para que se lea lo que quedó.
+        //  Y como el total ya viene redondeado a $10, además se exige que lo recibido sea
+        //  múltiplo de $10 —en Chile no circulan monedas de $1 ni de $5—: así el vuelto
+        //  siempre es una cantidad que se puede entregar.
+        //
+        //  Igual que la caja: en efectivo no se cobra sin un monto que alcance (allá sale
+        //  "¡INGRESE MONTO VÁLIDO!"); el vuelto dice VUELTO en verde o FALTAN en rojo.
+        function cobroVuelto(c) {
+            const paga = c && c.paga;
+            if (paga === null || paga === undefined) return { ok: false, clase: "nada", texto: "VUELTO: $0" };
+            if (paga % 10 !== 0) {
+                return { ok: false, clase: "falta", texto: "REVISA EL MONTO: NO HAY MONEDAS DE $1 NI $5" };
+            }
+            const vuelto = paga - c.monto;
+            if (vuelto < 0) return { ok: false, clase: "falta", texto: "FALTAN " + pesos(-vuelto) };
+            return { ok: true, clase: "ok", texto: "VUELTO: " + pesos(vuelto), vuelto };
+        }
+        function pintarVuelto() {
+            const c = cobroActual, el = document.getElementById("cobro-vuelto");
+            if (!c) return;
+            const v = cobroVuelto(c);
+            el.className = v.clase;
+            el.textContent = v.texto;
+            document.querySelectorAll(".cobro-billetes button").forEach((b) =>
+                b.classList.toggle("elegido", +b.dataset.billete === c.paga));
             pintarConfirmarCobro();
+        }
+        function alEscribirPaga(inp) {
+            if (!cobroActual) return;
+            const digitos = String(inp.value || "").replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 7);
+            cobroActual.paga = digitos === "" ? null : Number(digitos);
+            // Reescrito con puntos de miles: "2354,7" queda "23.547" a la vista, y no hay
+            // forma de que se cuele un decimal.
+            inp.value = digitos === "" ? "" : pesos(cobroActual.paga).slice(1);
+            pintarVuelto();
+        }
+        function pagaConBillete(valor) {
+            if (!cobroActual || cobroActual.metodo !== "Efectivo" || cobroActual.enCurso) return;
+            cobroActual.paga = valor;
+            document.getElementById("cobro-paga").value = pesos(valor).slice(1);
+            pintarVuelto();
         }
 
         function cerrarCobro() {
             if (cobroActual && cobroActual.enCurso) return;   // no se suelta a medio cobro
-            if (cobroTimer) { clearInterval(cobroTimer); cobroTimer = null; }
             cobroActual = null;
+            document.getElementById("cobro-efectivo").style.display = "none";
+            document.getElementById("cobro-paga").value = "";
             document.getElementById("cobro-modal").style.display = "none";
         }
 
@@ -3408,9 +3510,11 @@
             if (!uidActual) { cobroError("Tu sesión expiró. Vuelve a iniciar sesión."); return; }
             if (!COBRO_METODOS.includes(c.metodo)) { cobroError("Elige efectivo o tarjeta."); return; }
             if (!navigator.onLine) { cobroError("Sin señal: no se puede cobrar desde aquí. Cóbralo en caja."); return; }
-            pintarCobro();   // el monto del momento de tocar, que es el que está a la vista
-            const monto = c.monto, mins = c.mins, metodo = c.metodo;
+            const monto = c.monto, mins = c.mins, metodo = c.metodo;   // los de la ventana
             if (!(monto > 0)) { cobroError("El monto da $0: revisa las tarifas."); return; }
+            const caja = metodo === "Efectivo" ? cobroVuelto(c) : null;
+            if (caja && !caja.ok) { cobroError("¡Ingresa un monto válido!"); return; }
+            const efectivo = caja ? { recibido: c.paga, vuelto: caja.vuelto } : {};
             const techo = c.esFrec ? c.cfg.tope_frecuente : c.cfg.tope;
             const ahora = new Date();
             const hora_pago = ahora.toLocaleTimeString('es-CL', { hourCycle: 'h23' });
@@ -3440,7 +3544,7 @@
                     total_pagado: monto, metodo_pago: metodo, pago: "SI",
                     cobro_terreno: {
                         monto, metodo, minutos: mins, tarifa: c.cfg.tarifa_minuto, tope: techo,
-                        frecuente: !!c.esFrec, ingreso: c.ingreso,
+                        frecuente: !!c.esFrec, ingreso: c.ingreso, ...efectivo,
                         fecha: fecha_salida, hora: hora_pago,
                         por: usuarioActual || "", uid: uidActual,
                         ts: firebase.firestore.FieldValue.serverTimestamp(),
@@ -3483,20 +3587,24 @@
             }
 
             const resumen = pesos(monto) + " · " + metodo.toUpperCase();
+            // El vuelto queda a la vista al cerrar: es lo que hay que entregar.
+            const vueltoTxt = caja ? "VUELTO " + pesos(caja.vuelto) : "";
             const origen = c.origen, patente = c.patente;
             c.enCurso = false;
             cerrarCobro();
             vibrar("pagado");
             if (origen === "salida") {
                 salTarjeta("COBRADO", "TICKET POR MINUTO",
-                           [escHtml(patente), resumen, cobroDuracion(mins), "salida " + hora_pago.slice(0, 5)],
+                           [escHtml(patente), resumen].concat(vueltoTxt ? [vueltoTxt] : [],
+                               [cobroDuracion(mins), "salida " + hora_pago.slice(0, 5)]),
                            "linear-gradient(135deg,#00C853,#00913B)", "#fff");
             } else {
                 document.getElementById("inputPatente").value = patente;
                 await verificarPatente();
                 const card = document.querySelector("#display-resultado .result-card");
                 if (card) card.insertAdjacentHTML("beforeend",
-                    `<span class="result-chip">COBRADO AQUÍ · ${escHtml(resumen)}</span>`);
+                    `<span class="result-chip">COBRADO AQUÍ · ${escHtml(resumen)}</span>` +
+                    (vueltoTxt ? `<span class="result-chip">${escHtml(vueltoTxt)}</span>` : ""));
             }
         }
 

@@ -18,6 +18,10 @@ QUE SE PRUEBA:
      estadia, servidor que no contesta (no se sabe si quedo: no dice "no se cobro").
   7. Cliente frecuente: tope del pase diario.
   8. SALIDA: PAGA EN CAJA + COBRAR AQUI, y la ventana queda encima del modal.
+  9. (04-12-2026, pedido suyo) *"Al seleccionar efectivo debe aparecer una calculadora de
+     efectivo, [...] redondeado igual como el software. Tanto en tiempo como en plata"*: la
+     calculadora de la caja (PAGA CON, billetes, VUELTO/FALTAN), solo pesos enteros y en
+     multiplos de $10, el tiempo escrito como la caja y el monto congelado al abrir.
 
 COMO SE SIMULA EL SERVIDOR. Todo corre con la red cortada, como `probar_verificacion.py`.
 El cobro es una transaccion, y una transaccion necesita al servidor: se reemplaza
@@ -53,6 +57,9 @@ TABLA_CAJA = [
 # segundos dentro -> minutos que cobra la caja (minutos_cobrables)
 MINUTOS_CAJA = [(0, 1), (59, 1), (60, 1), (119, 1), (120, 2), (3599, 59), (3600, 60)]
 # hora del telefono -> hora que entiende la caja (hora_de_terreno)
+# minutos -> como lo escribe la caja en su ventana de pago (preguntar_metodo_pago)
+TIEMPO_CAJA = [(1, "1 MIN"), (42, "42 MIN"), (59, "59 MIN"), (60, "1 HORA 0 MIN"),
+               (65, "1 HORA 5 MIN"), (150, "2 HORAS 30 MIN"), (600, "10 HORAS 0 MIN")]
 HORAS_CAJA = [("8:41:42 p. m.", "20:41:42"), ("12:05:00 a. m.", "00:05:00"),
               ("12:05:00 p. m.", "12:05:00"), ("09:15:30", "09:15:30")]
 
@@ -125,6 +132,12 @@ def abrir_cobro_desde_tarjeta(page, donde="#display-resultado"):
         }}
     }}""", 10)
     page.wait_for_timeout(100)
+
+
+def efectivo(page, billete=5000):
+    """EFECTIVO y, en la calculadora, el billete con que paga."""
+    page.click(".cobro-metodo[data-metodo='Efectivo']")
+    page.evaluate("(b) => pagaConBillete(b)", billete)
 
 
 def confirmar(page, segundos=20):
@@ -215,6 +228,9 @@ def main():
                     .map((n) => String(n).padStart(2, '0')).join(':');
                 return t !== esperado; })""", HORAS_CAJA)
             anota("la hora del telefono (a. m./p. m.) se entiende como la entiende la caja", not malas, str(malas))
+            malas = page.evaluate("""(t) => t.filter(([m, esperado]) => cobroDuracion(m) !== esperado)""",
+                                  TIEMPO_CAJA)
+            anota("el tiempo se escribe como en la ventana de pago de la caja", not malas, str(malas))
             anota("una configuracion rara no sirve para cobrar", page.evaluate("""() =>
                 cobroConfigValida({ tarifa_minuto: 35, tope: 20, tope_frecuente: 4000 }) === null &&
                 cobroConfigValida({ tarifa_minuto: 0, tope: 8500, tope_frecuente: 4000 }) === null &&
@@ -309,21 +325,70 @@ def main():
             # ── 5. COBRAR ──
             consultar(page, "ZZ7001")
             boton = texto(page, "#display-resultado .btn-cobrar")
-            anota("el boton muestra minutos y monto", "42 min" in boton and "$1.470" in boton, boton)
+            anota("el boton muestra minutos y monto", "42 MIN" in boton and "$1.470" in boton, boton)
             foto(page, "3 tarjeta con cobrar")
             abrir_cobro_desde_tarjeta(page)
             anota("la ventana: patente, tiempo, tarifa y total",
-                  texto(page, "#cobro-patente") == "ZZ7001" and texto(page, "#cobro-tiempo") == "42 min"
+                  texto(page, "#cobro-patente") == "ZZ7001" and texto(page, "#cobro-tiempo") == "42 MIN"
                   and texto(page, "#cobro-tarifa") == "$35 / min" and texto(page, "#cobro-total") == "$1.470",
                   f"{texto(page, '#cobro-tiempo')} / {texto(page, '#cobro-total')}")
             anota("sin metodo elegido no se puede confirmar", page.evaluate(
                 "() => document.getElementById('cobro-confirmar').disabled") and
                 "ELIGE" in texto(page, "#cobro-confirmar"))
             foto(page, "4 ventana de cobro")
+
+            # El monto se congela al abrir, como en la caja: no se mueve aunque pase el tiempo.
+            page.evaluate("() => { cobroActual.ini = new Date(cobroActual.ini.getTime() - 10 * 60000); pintarCobro(); }")
+            page.wait_for_timeout(5500)
+            anota("el monto queda fijo mientras la ventana esta abierta (como la caja)",
+                  texto(page, "#cobro-total") == "$1.470" and texto(page, "#cobro-tiempo") == "42 MIN")
+            page.evaluate("() => { cobroActual.ini = new Date(cobroActual.ini.getTime() + 10 * 60000); }")
+
+            # LA CALCULADORA DE EFECTIVO
+            anota("sin elegir medio no hay calculadora", not hay(page, "#cobro-efectivo"))
             page.click(".cobro-metodo[data-metodo='Efectivo']")
-            anota("elegido EFECTIVO: el boton dice cuanto y como",
+            anota("EFECTIVO abre la calculadora: PAGA CON, cinco billetes y VUELTO",
+                  hay(page, "#cobro-paga") and page.evaluate("() => document.querySelectorAll('.cobro-billetes button').length") == 5
+                  and texto(page, "#cobro-vuelto") == "VUELTO: $0")
+            anota("sin monto recibido no se puede cobrar en efectivo",
+                  page.evaluate("() => document.getElementById('cobro-confirmar').disabled")
+                  and texto(page, "#cobro-confirmar") == "INGRESA CON CUÁNTO PAGA", texto(page, "#cobro-confirmar"))
+            page.click(".cobro-billetes button[data-billete='1000']")
+            anota("con $1.000: FALTAN $470 y no se puede cobrar",
+                  texto(page, "#cobro-vuelto") == "FALTAN $470" and page.input_value("#cobro-paga") == "1.000"
+                  and page.evaluate("() => document.getElementById('cobro-confirmar').disabled"),
+                  texto(page, "#cobro-vuelto"))
+            page.fill("#cobro-paga", "")
+            page.type("#cobro-paga", "2354,7")
+            anota("'2354,7' se lee como pesos enteros: queda 23.547, nunca un decimal",
+                  page.input_value("#cobro-paga") == "23.547" and page.evaluate("() => cobroActual.paga") == 23547,
+                  page.input_value("#cobro-paga"))
+            anota("y como no es multiplo de $10 no da vuelto: no se puede cobrar",
+                  "NO HAY MONEDAS" in texto(page, "#cobro-vuelto")
+                  and page.evaluate("() => document.getElementById('cobro-confirmar').disabled"), texto(page, "#cobro-vuelto"))
+            page.fill("#cobro-paga", "")
+            page.type("#cobro-paga", "1470")
+            anota("el monto justo: VUELTO $0 y se puede cobrar",
+                  texto(page, "#cobro-vuelto") == "VUELTO: $0" and page.input_value("#cobro-paga") == "1.470"
+                  and not page.evaluate("() => document.getElementById('cobro-confirmar').disabled"))
+            page.click(".cobro-billetes button[data-billete='5000']")
+            anota("tocar un billete reemplaza lo escrito (como en la caja): VUELTO $3.530",
+                  texto(page, "#cobro-vuelto") == "VUELTO: $3.530" and page.input_value("#cobro-paga") == "5.000")
+            anota("el billete elegido queda marcado", page.evaluate(
+                "() => [...document.querySelectorAll('.cobro-billetes button.elegido')].map((b) => b.dataset.billete)") == ["5000"])
+            anota("con monto que alcanza: el boton dice cuanto y como",
                   texto(page, "#cobro-confirmar") == "COBRAR $1.470 · EFECTIVO", texto(page, "#cobro-confirmar"))
-            foto(page, "5 efectivo elegido")
+            vueltos = page.evaluate("""() => { const r = []; for (const paga of [1470, 1480, 2000, 10000, 20000]) {
+                cobroActual.paga = paga; r.push(cobroVuelto(cobroActual).vuelto); } cobroActual.paga = 5000; return r; }""")
+            anota("todo vuelto es un entero en multiplos de $10", vueltos == [0, 10, 530, 8530, 18530]
+                  and all(isinstance(v, int) and v % 10 == 0 for v in vueltos), str(vueltos))
+            foto(page, "5 calculadora de efectivo")
+            page.click(".cobro-metodo[data-metodo='Tarjeta']")
+            anota("TARJETA esconde la calculadora", not hay(page, "#cobro-efectivo")
+                  and texto(page, "#cobro-confirmar") == "COBRAR $1.470 · TARJETA")
+            efectivo(page, 5000)
+            anota("volver a EFECTIVO la abre vacia y se elige de nuevo",
+                  texto(page, "#cobro-vuelto") == "VUELTO: $3.530")
 
             confirmar(page)
             anota("sin senal NO cobra y lo dice", "Sin señal" in texto(page, "#cobro-error")
@@ -337,16 +402,18 @@ def main():
                   d.get("status") == "Finalizado" and d.get("total_pagado") == 1470
                   and d.get("metodo_pago") == "Efectivo" and d.get("pago") == "SI"
                   and d.get("fecha_salida") and len(d.get("hora_pago") or "") == 8, str(d))
-            anota("y cobro_terreno: cuanto, como, quien y de que estadia",
+            anota("y cobro_terreno: cuanto, como, quien, de que estadia, con cuanto pago y el vuelto",
                   ct.get("monto") == 1470 and ct.get("metodo") == "Efectivo" and ct.get("minutos") == 42
+                  and ct.get("recibido") == 5000 and ct.get("vuelto") == 3530
                   and ct.get("tarifa") == 35 and ct.get("tope") == 8500 and ct.get("frecuente") is False
                   and ct.get("por") == "Micka" and ct.get("uid") == "prueba-sin-senal"
                   and ct.get("ingreso") == f"{d['fecha']} {d['hora']}"
                   and ct.get("hora") == d.get("hora_pago") and ct.get("fecha") == d.get("fecha_salida"), str(ct))
             anota("no toca la entrada del auto", d.get("tipo") == "Ticket por Minuto" and d.get("patente") == "ZZ7001")
-            anota("la ventana se cierra y queda la tarjeta PAGADO + COBRADO AQUI",
+            anota("la ventana se cierra y queda PAGADO + COBRADO AQUI + el VUELTO a entregar",
                   not ventana_abierta(page) and "PAGADO" in texto(page, "#display-resultado .result-card")
-                  and "COBRADO AQUÍ · $1.470 · EFECTIVO" in texto(page, "#display-resultado .result-card"),
+                  and "COBRADO AQUÍ · $1.470 · EFECTIVO" in texto(page, "#display-resultado .result-card")
+                  and "VUELTO $3.530" in texto(page, "#display-resultado .result-card"),
                   texto(page, "#display-resultado .result-card"))
             foto(page, "6 cobrado")
             consultar(page, "ZZ7001")
@@ -368,13 +435,14 @@ def main():
             d = leer(page, "ZZ7002")
             anota("con TARJETA: metodo 'Tarjeta' (como lo suma la caja) y $1.050",
                   d.get("metodo_pago") == "Tarjeta" and d.get("total_pagado") == 1050
-                  and d["cobro_terreno"]["metodo"] == "Tarjeta", f"{d.get('metodo_pago')} {d.get('total_pagado')}")
+                  and d["cobro_terreno"]["metodo"] == "Tarjeta" and "recibido" not in d["cobro_terreno"],
+                  f"{d.get('metodo_pago')} {d.get('total_pagado')}")
 
             # ── 6. LO QUE NO TIENE QUE COBRAR ──
             # La caja lo cobra mientras la ventana esta abierta.
             consultar(page, "ZZ7003")
             abrir_cobro_desde_tarjeta(page)
-            page.click(".cobro-metodo[data-metodo='Efectivo']")
+            efectivo(page)
             # Sin `return`: sin red la promesa de update() no se cumple nunca y la prueba esperaria.
             page.evaluate("""() => { db.collection('activos').doc('ZZ7003').update({ status: 'Finalizado',
                 hora_pago: '12:34:56', total_pagado: 700, metodo_pago: 'Tarjeta' }); }""")
@@ -395,7 +463,7 @@ def main():
             # Salio y volvio a entrar (la caja reescribe la hora) con la ventana abierta.
             consultar(page, "ZZ7004")
             abrir_cobro_desde_tarjeta(page)
-            page.click(".cobro-metodo[data-metodo='Efectivo']")
+            efectivo(page)
             page.evaluate("() => { db.collection('activos').doc('ZZ7004').update({ hora: '23:59:00' }); }")
             en_linea(page, True)
             confirmar(page)
@@ -408,7 +476,7 @@ def main():
             # Falla de red al cobrar.
             consultar(page, "ZZ7006")
             abrir_cobro_desde_tarjeta(page)
-            page.click(".cobro-metodo[data-metodo='Efectivo']")
+            efectivo(page)
             page.evaluate("() => { window.__tx = 'red'; }")
             en_linea(page, True)
             confirmar(page)
@@ -421,7 +489,7 @@ def main():
             # El servidor no contesta: NO se sabe si quedo.
             consultar(page, "ZZ7008")
             abrir_cobro_desde_tarjeta(page)
-            page.click(".cobro-metodo[data-metodo='Efectivo']")
+            efectivo(page)
             page.evaluate("() => { window.__tx = 'colgado'; }")
             en_linea(page, True)
             confirmar(page, 30)
@@ -463,12 +531,13 @@ def main():
                 const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
                 return !!(e && e.closest('#cobro-modal')); }""")
             anota("la ventana de cobro queda ENCIMA del modal de SALIDA", encima)
-            page.click(".cobro-metodo[data-metodo='Efectivo']")
+            efectivo(page, 10000)
             en_linea(page, True)
             confirmar(page)
             en_linea(page, False)
-            anota("cobrado desde SALIDA: tarjeta verde COBRADO con monto y metodo",
+            anota("cobrado desde SALIDA: tarjeta verde COBRADO con monto, metodo, VUELTO y tiempo",
                   "COBRADO" in texto(page, "#sal-resultado") and "$870 · EFECTIVO" in texto(page, "#sal-resultado")
+                  and "VUELTO $9.130" in texto(page, "#sal-resultado") and "25 MIN" in texto(page, "#sal-resultado")
                   and leer(page, "ZZ7007")["status"] == "Finalizado", texto(page, "#sal-resultado"))
             foto(page, "10 cobrado en salida")
             page.evaluate("() => document.getElementById('salida-modal').classList.remove('activo')")
@@ -478,7 +547,7 @@ def main():
             ticket(page, "ZZ7010", 12)
             consultar(page, "ZZ7010")
             abrir_cobro_desde_tarjeta(page)
-            page.click(".cobro-metodo[data-metodo='Tarjeta']")
+            efectivo(page, 2000)
             colores = page.evaluate("""() => [getComputedStyle(document.querySelector('#cobro-modal .caja-cobro')).backgroundColor,
                 getComputedStyle(document.getElementById('cobro-total')).color]""")
             anota("modo sol: ventana blanca y total oscuro", colores == ["rgb(255, 255, 255)", "rgb(10, 47, 79)"], str(colores))
